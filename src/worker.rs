@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use fizz::device::{Dir, Ident, Keyboard, PacketHook};
 use fizz::profile::{self, Profile, SectionResult};
 use fizz::protocol::{
-    self as p, CalibrationEvent, KeyAction, KeyTrigger, Layer, LightConfig, Macro, ModeList, Packet, ProductInfo, SocdPair,
+    self as p, AdvancedKey, CalibrationEvent, KeyAction, KeyTrigger, Layer, LightConfig, Macro, ModeList, Packet, ProductInfo, SocdPair,
     SocdPower, Status, TriggerConfig, Zone,
 };
 
@@ -40,6 +40,8 @@ pub enum Request {
     /// All 20 SOCD slots.
     SaveSocdPairs(Vec<Option<SocdPair>>),
     SetSocdPower(bool),
+    /// All 40 advanced-key slots, then the default key-map layer that points keys at them.
+    SaveAdvanced { slots: Vec<Option<AdvancedKey>>, keymap: Vec<KeyAction> },
     /// All 10 macro slots (they can only be saved together).
     SaveMacros(Vec<Option<Macro>>),
     /// Read every setting and save it to this file.
@@ -73,6 +75,7 @@ pub struct Snapshot {
     pub colour_layer: Option<u8>,
     pub colours: Option<Vec<[u8; 3]>>,
     pub socd_pairs: Option<Vec<Option<SocdPair>>>,
+    pub advanced: Option<Vec<Option<AdvancedKey>>>,
     pub socd_power: Option<SocdPower>,
     pub macros: Option<Vec<Option<Macro>>>,
 }
@@ -94,6 +97,7 @@ pub enum Update {
     PollRateSet(Option<u32>),
     ColoursSaved(u8, Vec<[u8; 3]>),
     SocdPairsSaved(Vec<Option<SocdPair>>),
+    AdvancedSaved(Vec<Option<AdvancedKey>>),
     SocdPowerSet(Option<SocdPower>),
     MacrosSaved(Vec<Option<Macro>>),
     /// Calibration began; the path is the log file for this session, if one could be made.
@@ -176,6 +180,7 @@ fn run(ctx: egui::Context, rx: Receiver<Request>, tx: Sender<Update>) {
                     | Request::SetPollRate(_)
                     | Request::SaveColours(..)
                     | Request::SaveSocdPairs(_)
+                    | Request::SaveAdvanced { .. }
                     | Request::SetSocdPower(_)
                     | Request::SaveMacros(_)
                     | Request::SaveProfile(_)
@@ -256,6 +261,7 @@ fn run(ctx: egui::Context, rx: Receiver<Request>, tx: Sender<Update>) {
             Ok(Request::SaveColours(layer, colours)) => save_colours(keyboard, layer, &colours, &link),
             Ok(Request::SaveSocdPairs(pairs)) => save_socd_pairs(keyboard, &pairs, &link),
             Ok(Request::SetSocdPower(on)) => set_socd_power(keyboard, on, &link),
+            Ok(Request::SaveAdvanced { slots, keymap }) => save_advanced(keyboard, &slots, &keymap, &link),
             Ok(Request::SaveMacros(macros)) => save_macros(keyboard, &macros, &link),
             Ok(Request::SaveProfile(file)) => save_profile(keyboard, &file, &link),
             Ok(Request::RestoreProfile { profile, dir }) => {
@@ -417,6 +423,37 @@ fn save_colours(
         }
     }
     Ok(())
+}
+
+/// Save the advanced-key slots, then the key map that points keys at them
+/// (slots first, so a key never points at a slot that isn't there yet).
+fn save_advanced(
+    kb: &mut Keyboard,
+    slots: &[Option<AdvancedKey>],
+    keymap: &[KeyAction],
+    link: &Link,
+) -> fizz::device::Result<()> {
+    match kb.write_advanced(slots) {
+        Ok(Some(stored)) => {
+            let verified = stored == slots;
+            link.send(Update::AdvancedSaved(stored));
+            if !verified {
+                link.send(Update::Error(
+                    "The keyboard saved different advanced keys than were sent. The page now shows what it stored. The key map wasn't changed."
+                        .into(),
+                ));
+                return Ok(());
+            }
+        }
+        Ok(None) => {
+            link.send(Update::Error(
+                "Couldn't read the advanced keys back after saving. The key map wasn't changed.".into(),
+            ));
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    }
+    save_keymap(kb, Layer::Default, keymap, link)
 }
 
 fn save_socd_pairs(
@@ -756,6 +793,7 @@ fn read_snapshot(kb: &mut Keyboard) -> Snapshot {
     let colour_layer = kb.read_colour_layer().ok().flatten();
     let colours = colour_layer.and_then(|layer| kb.read_colours(layer).ok().flatten());
     let socd_pairs = kb.read_socd_pairs().ok().flatten();
+    let advanced = kb.read_advanced().ok().flatten();
     let socd_power = kb.read_socd_power().ok().flatten();
     let macros = kb.read_macros().ok().flatten();
     Snapshot {
@@ -772,6 +810,7 @@ fn read_snapshot(kb: &mut Keyboard) -> Snapshot {
         colour_layer,
         colours,
         socd_pairs,
+        advanced,
         socd_power,
         macros,
     }

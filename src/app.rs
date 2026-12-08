@@ -10,6 +10,7 @@ use fizz::protocol::{self as p, Layer, LightConfig};
 use crate::graphite::{self, Tone, Type, size, space};
 use crate::actuation_page::ActuationPage;
 use crate::backup::BackupSection;
+use crate::advanced_page::AdvancedPage;
 use crate::calibration_page::CalibrationPage;
 use crate::key_test_page::KeyTestPage;
 use crate::keyboard_view::{KeyFace, keyboard_view};
@@ -47,6 +48,7 @@ enum Page {
     Calibration,
     KeyTest,
     Socd,
+    Advanced,
     Macros,
     Lighting,
     Packets,
@@ -62,6 +64,7 @@ impl Page {
             Page::Calibration => "Calibration",
             Page::KeyTest => "Key test",
             Page::Socd => "Snap tap",
+            Page::Advanced => "Advanced keys",
             Page::Macros => "Macros",
             Page::Lighting => "Lighting",
             Page::Packets => "Packet log",
@@ -77,6 +80,7 @@ impl Page {
             Page::Calibration => Icon::Crosshair,
             Page::KeyTest => Icon::Activity,
             Page::Socd => Icon::ArrowLeftRight,
+            Page::Advanced => Icon::Layers,
             Page::Macros => Icon::ListVideo,
             Page::Lighting => Icon::Lightbulb,
             Page::Packets => Icon::Terminal,
@@ -102,6 +106,7 @@ pub struct FizzApp {
     keymap: KeymapPage,
     actuation: ActuationPage,
     socd: SocdPage,
+    advanced: AdvancedPage,
     macros: MacrosPage,
     backup: BackupSection,
     calibration: CalibrationPage,
@@ -140,6 +145,7 @@ impl FizzApp {
             "calibration" => Page::Calibration,
             "keytest" => Page::KeyTest,
             "socd" => Page::Socd,
+            "advanced" => Page::Advanced,
             "macros" => Page::Macros,
             "lighting" => Page::Lighting,
             "packets" => Page::Packets,
@@ -166,6 +172,7 @@ impl FizzApp {
             keymap,
             actuation,
             socd: SocdPage::default(),
+            advanced: AdvancedPage::default(),
             macros: MacrosPage::default(),
             backup: BackupSection::new(),
             calibration: CalibrationPage::new(),
@@ -198,6 +205,7 @@ impl FizzApp {
                     self.keymap.reset();
                     self.actuation.reset();
                     self.socd.reset();
+                    self.advanced.reset();
                     self.macros.reset();
                     self.backup.on_error();
                     self.calibration.reset();
@@ -222,6 +230,7 @@ impl FizzApp {
                     self.keymap.on_snapshot(&snapshot);
                     self.actuation.on_snapshot(&snapshot);
                     self.socd.on_snapshot(&snapshot);
+                    self.advanced.on_snapshot(&snapshot);
                     self.macros.on_snapshot(&snapshot);
                     self.keymap.set_macros(self.macros.defined());
                     self.snapshot = Some(*snapshot);
@@ -241,9 +250,19 @@ impl FizzApp {
                             Layer::Fn => s.keymap_fn = Some(stored.clone()),
                         }
                     }
+                    if layer == Layer::Default {
+                        self.advanced.on_keymap_saved(stored.clone());
+                    }
                     if let Outcome::Saved = self.keymap.on_saved(layer, stored) {
                         self.notify(Notice::Success("Key map saved to the keyboard.".into()));
                     }
+                }
+                Update::AdvancedSaved(stored) => {
+                    if let Some(s) = self.snapshot.as_mut() {
+                        s.advanced = Some(stored.clone());
+                    }
+                    self.advanced.on_saved(stored);
+                    self.notify(Notice::Success("Advanced keys saved to the keyboard.".into()));
                 }
                 Update::TriggersSaved(stored) => {
                     if let Some(s) = self.snapshot.as_mut()
@@ -334,6 +353,7 @@ impl FizzApp {
                     self.keymap.on_error();
                     self.actuation.on_error();
                     self.socd.on_error();
+                    self.advanced.on_error();
                     self.macros.on_error();
                     self.notify(Notice::Error(message));
                 }
@@ -373,6 +393,7 @@ impl FizzApp {
             Page::Calibration,
             Page::KeyTest,
             Page::Socd,
+            Page::Advanced,
             Page::Macros,
             Page::Lighting,
             Page::Packets,
@@ -954,6 +975,11 @@ impl eframe::App for FizzApp {
                             Page::Socd => {
                                 if self.connected_or_placeholder(ui).is_some() {
                                     self.socd.show(ui, &self.worker.tx);
+                                }
+                            }
+                            Page::Advanced => {
+                                if self.connected_or_placeholder(ui).is_some() {
+                                    self.advanced.show(ui, &self.worker.tx);
                                 }
                             }
                             Page::Macros => {

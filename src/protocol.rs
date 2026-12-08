@@ -24,6 +24,7 @@ pub mod cmd {
     pub const KEYMAP: u8 = 0x18;
     pub const CUSTOM_COLOURS: u8 = 0x09;
     pub const SOCD: u8 = 0x24;
+    pub const ADVANCED: u8 = 0x22;
     pub const MACRO: u8 = 0x19;
     pub const SERIAL: u8 = 0x15;
     pub const PROFILE_TRIGGER: u8 = 0x21;
@@ -1130,8 +1131,226 @@ pub fn parse_travel(packet: &Packet) -> Option<(usize, u16)> {
     Some((row * TRIGGER_COLS + col, u16::from_le_bytes([packet[8], packet[9]])))
 }
 
+// ---------------------------------------------------------------------------
+// Advanced keys (0x22): dynamic keystroke, tap/hold, toggle
+// ---------------------------------------------------------------------------
+//
+// Decoded statically from the vendor app (2026-11-24). 40 slots. Read: `22 80`
+// returns one page per slot (page = slot number, `[5]` = type). Write: one
+// packet per slot, `[0x22, slot, 0, 0, 0x32, type, ...]`, no reply, so read
+// back to verify. The vendor app always writes all 40 in one go, empty slots
+// as type 0. A key uses a slot through its key-map entry `[0x17, slot, slot, 0]`.
+//
+// Key actions inside a slot use the same four wire bytes as the key map.
+
+pub const ADVANCED_SLOTS: usize = 40;
+pub const ADVANCED_LAST_PAGE: u16 = 0x27;
+/// Payload length the vendor app declares in `[4]`.
+const ADVANCED_LEN: u8 = 0x32;
+/// Bytes `[5..55)` are the slot's content.
+const ADVANCED_END: usize = 5 + ADVANCED_LEN as usize;
+
+/// Key-map kind that points a key at an advanced-key slot.
+pub const KEY_KIND_ADVANCED: u8 = 0x17;
+
+pub mod advanced_type {
+    pub const DKS: u8 = 1;
+    pub const MT: u8 = 2;
+    pub const TGL: u8 = 3;
+}
+
+/// One advanced-key slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdvancedKey {
+    /// Dynamic keystroke: up to four actions across four stages of one key press.
+    Dks {
+        /// Depth of the four stages (units not yet known, kept raw).
+        travel: [u8; 4],
+        /// The four actions (rows).
+        keys: [KeyAction; 4],
+        /// Per action, what happens at each of the four stages (raw cell values 0..=3).
+        steps: [[u8; 4]; 4],
+    },
+    /// Tap/hold: one key sends `tap` when tapped and `hold` when held.
+    Mt {
+        hold: KeyAction,
+        tap: KeyAction,
+        /// Hold time (raw byte; the vendor slider moves in steps of 10).
+        duration: u8,
+    },
+    /// Toggle: a tap switches `key` on or off; holding it acts normally.
+    Tgl { key: KeyAction },
+    /// RS, RKRT, MDS or unknown: the slot's bytes `[6..55)` kept as they are.
+    Other { kind: u8, raw: Vec<u8> },
+}
+
+impl AdvancedKey {
+    pub fn type_code(&self) -> u8 {
+        match self {
+            AdvancedKey::Dks { .. } => advanced_type::DKS,
+            AdvancedKey::Mt { .. } => advanced_type::MT,
+            AdvancedKey::Tgl { .. } => advanced_type::TGL,
+            AdvancedKey::Other { kind, .. } => *kind,
+        }
+    }
+}
+
+fn action_at(bytes: &[u8], at: usize) -> KeyAction {
+    KeyAction::new(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3])
+}
+
+fn put_action(bytes: &mut [u8], at: usize, a: KeyAction) {
+    bytes[at..at + 4].copy_from_slice(&[a.kind, a.code, a.arg1, a.arg2]);
+}
+
+pub fn advanced_request() -> Packet {
+    let mut p = packet(cmd::ADVANCED);
+    p[1] = 0x80;
+    p
+}
+
+/// Decode one slot's reply (`[5]` = type). Type 0 is an empty slot.
+pub fn parse_advanced_slot(reply: &Packet) -> Option<AdvancedKey> {
+    let kind = reply[5];
+    match kind {
+        0 => None,
+        advanced_type::DKS => {
+            let mut keys = [KeyAction::default(); 4];
+            let mut steps = [[0u8; 4]; 4];
+            for i in 0..4 {
+                let o = 0x0A + 8 * i;
+                keys[i] = action_at(reply, o);
+                steps[i].copy_from_slice(&reply[o + 4..o + 8]);
+            }
+            Some(AdvancedKey::Dks {
+                travel: [reply[6], reply[7], reply[8], reply[9]],
+                keys,
+                steps,
+            })
+        }
+        advanced_type::MT => Some(AdvancedKey::Mt {
+            hold: action_at(reply, 6),
+            tap: action_at(reply, 10),
+            duration: reply[14],
+        }),
+        advanced_type::TGL => Some(AdvancedKey::Tgl { key: action_at(reply, 6) }),
+        other => Some(AdvancedKey::Other {
+            kind: other,
+            raw: reply[6..ADVANCED_END].to_vec(),
+        }),
+    }
+}
+
+/// Assemble all 40 slots from read pages; `None` if any page is missing.
+pub fn parse_advanced(pages: &[Packet]) -> Option<Vec<Option<AdvancedKey>>> {
+    let mut slots: Vec<Option<Option<AdvancedKey>>> = vec![None; ADVANCED_SLOTS];
+    for reply in pages {
+        if reply[0] != cmd::ADVANCED || reply[1] != 0x80 {
+            continue;
+        }
+        if let Some(slot) = slots.get_mut(page(reply) as usize) {
+            *slot = Some(parse_advanced_slot(reply));
+        }
+    }
+    slots.into_iter().collect()
+}
+
+/// The 40 write packets, one per slot.
+pub fn advanced_write(slots: &[Option<AdvancedKey>]) -> Vec<Packet> {
+    (0..ADVANCED_SLOTS)
+        .map(|i| {
+            let mut p = packet(cmd::ADVANCED);
+            p[1] = i as u8;
+            p[4] = ADVANCED_LEN;
+            match slots.get(i).and_then(|s| s.as_ref()) {
+                None => {}
+                Some(AdvancedKey::Dks { travel, keys, steps }) => {
+                    p[5] = advanced_type::DKS;
+                    p[6..10].copy_from_slice(travel);
+                    for n in 0..4 {
+                        let o = 0x0A + 8 * n;
+                        put_action(&mut p, o, keys[n]);
+                        p[o + 4..o + 8].copy_from_slice(&steps[n]);
+                    }
+                }
+                Some(AdvancedKey::Mt { hold, tap, duration }) => {
+                    p[5] = advanced_type::MT;
+                    put_action(&mut p, 6, *hold);
+                    put_action(&mut p, 10, *tap);
+                    p[14] = *duration;
+                }
+                Some(AdvancedKey::Tgl { key }) => {
+                    p[5] = advanced_type::TGL;
+                    put_action(&mut p, 6, *key);
+                }
+                Some(AdvancedKey::Other { kind, raw }) => {
+                    p[5] = *kind;
+                    let n = raw.len().min(ADVANCED_END - 6);
+                    p[6..6 + n].copy_from_slice(&raw[..n]);
+                }
+            }
+            p
+        })
+        .collect()
+}
+
+/// The key-map entry that makes a key use advanced-key slot `slot`.
+pub fn advanced_binding(slot: usize) -> KeyAction {
+    KeyAction::new(KEY_KIND_ADVANCED, slot as u8, slot as u8, 0)
+}
+
+/// The slot a key-map entry points at, if it is an advanced-key binding.
+pub fn advanced_slot_of(action: KeyAction) -> Option<usize> {
+    (action.kind == KEY_KIND_ADVANCED && (action.code as usize) < ADVANCED_SLOTS)
+        .then_some(action.code as usize)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn advanced_slots_round_trip() {
+        let mut slots: Vec<Option<AdvancedKey>> = vec![None; ADVANCED_SLOTS];
+        slots[0] = Some(AdvancedKey::Mt {
+            hold: KeyAction::key(0xE0),
+            tap: KeyAction::key(0x29),
+            duration: 200,
+        });
+        slots[3] = Some(AdvancedKey::Tgl { key: KeyAction::key(0x1A) });
+        slots[7] = Some(AdvancedKey::Dks {
+            travel: [10, 20, 30, 40],
+            keys: [KeyAction::key(4), KeyAction::key(5), KeyAction::default(), KeyAction::new(0x12, 1, 0, 0)],
+            steps: [[1, 2, 3, 0], [0, 1, 0, 0], [0, 0, 0, 0], [3, 0, 0, 1]],
+        });
+        slots[9] = Some(AdvancedKey::Other { kind: 6, raw: vec![1, 2, 3, 4, 5, 0, 0, 7] });
+        let packets = advanced_write(&slots);
+        assert_eq!(packets.len(), ADVANCED_SLOTS);
+        assert_eq!(&packets[0][..6], &[0x22, 0, 0, 0, 0x32, 2]);
+        // The keyboard answers a read with the same bytes, `[1]` = 0x80 and the page = slot.
+        let replies: Vec<Packet> = packets
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let mut r = *w;
+                r[1] = 0x80;
+                r[3] = i as u8;
+                r
+            })
+            .collect();
+        let back = parse_advanced(&replies).unwrap();
+        assert_eq!(back[0], slots[0]);
+        assert_eq!(back[3], slots[3]);
+        assert_eq!(back[7], slots[7]);
+        assert_eq!(back[1], None);
+        match &back[9] {
+            Some(AdvancedKey::Other { kind: 6, raw }) => assert_eq!(&raw[..8], &[1, 2, 3, 4, 5, 0, 0, 7]),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_advanced(&replies[..39]), None);
+        assert_eq!(advanced_slot_of(advanced_binding(5)), Some(5));
+        assert_eq!(advanced_slot_of(KeyAction::key(4)), None);
+    }
+
     use super::*;
 
     fn reply(bytes: &[u8]) -> Packet {

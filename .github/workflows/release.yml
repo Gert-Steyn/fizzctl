@@ -1,0 +1,73 @@
+# Builds the release binaries on GitHub and attaches them to the release.
+# Runs when a release is published, or by hand for an existing tag.
+name: Release build
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload to (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: ubuntu-22.04
+            name: linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev libxkbcommon-dev libwayland-dev
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release --bins
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "fizz-control-$env:TAG-${{ matrix.name }}"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target/release/fizz-control.exe, target/release/fizz-probe.exe, README.md, PROTOCOL.md $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+          Copy-Item target/release/fizz-control.exe "fizz-control-$env:TAG-windows-x64.exe"
+          gh release upload $env:TAG "$dir.zip" "fizz-control-$env:TAG-windows-x64.exe" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dir="fizz-control-$TAG-${{ matrix.name }}"
+          mkdir "$dir"
+          cp target/release/fizz-control target/release/fizz-probe README.md PROTOCOL.md linux/99-fizz.rules "$dir"
+          tar czf "$dir.tar.gz" "$dir"
+          gh release upload "$TAG" "$dir.tar.gz" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

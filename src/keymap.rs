@@ -278,6 +278,7 @@ pub fn describe(action: KeyAction) -> String {
     }
     match action.kind {
         kind::MACRO => format!("Macro {}", action.arg1 as usize + 1),
+        0x17 => format!("Advanced key {}", action.code as usize + 1),
         _ => format!(
             "Custom {:02X} {:02X} {:02X} {:02X}",
             action.kind, action.code, action.arg1, action.arg2

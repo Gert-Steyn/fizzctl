@@ -581,6 +581,36 @@ impl Keyboard {
         self.read_macros()
     }
 
+    /// All 40 advanced-key slots. `None` when a page was missing.
+    pub fn read_advanced(&mut self) -> Result<Option<Vec<Option<protocol::AdvancedKey>>>> {
+        let pages = self.request_pages(
+            "advanced keys",
+            &protocol::advanced_request(),
+            protocol::ADVANCED_LAST_PAGE,
+            REPLY_TIMEOUT,
+            PAGE_IDLE,
+        )?;
+        Ok(protocol::parse_advanced(&pages))
+    }
+
+    /// Write all 40 advanced-key slots (the keyboard doesn't answer), then
+    /// read them back. `Ok(None)` if the read-back was incomplete.
+    pub fn write_advanced(
+        &mut self,
+        slots: &[Option<protocol::AdvancedKey>],
+    ) -> Result<Option<Vec<Option<protocol::AdvancedKey>>>> {
+        if slots.len() != protocol::ADVANCED_SLOTS {
+            return Err(Error::Incomplete);
+        }
+        self.drain()?;
+        for packet in protocol::advanced_write(slots) {
+            self.send(&packet)?;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        self.read_advanced()
+    }
+
     /// All 20 SOCD pair slots. `None` when a page was missing.
     pub fn read_socd_pairs(&mut self) -> Result<Option<Vec<Option<SocdPair>>>> {
         let pages = self.request_pages(

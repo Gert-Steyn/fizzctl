@@ -235,6 +235,14 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
   So the 61-key bitmap is fine; the first reset came from the missing heartbeat/draining.
   The same capture showed the status byte for a feature flag flip once (Windows-key lock?); check that
   Gert's Windows key works, Fn+Win may toggle it.
+- **Advanced keys `0x22` (decoded from the vendor JS 2026-11-24):** 40 slots. Read `22 80` gives one page
+  per slot (page = slot, `[5]` = type, 0 empty). Write: one packet per slot `[0x22, slot, 0, 0, 0x32, type, ..]`,
+  **no reply** (read back), all 40 written in a go. Types: 1 DKS, 2 MT, 3 TGL, 4 RS, 5 RKRT, 6 MDS (the vendor
+  UI offers only DKS/MT/TGL/SOCD). Key actions are the key map's four wire bytes. MT: `[6..10]` hold,
+  `[10..14]` tap, `[14]` hold time. TGL: `[6..10]` key. DKS: `[6..10]` four travel points, then four times
+  (key 4 bytes + 4 stage values) from `[10]`; stage cell values 0..3 (0 none, 1 single press, 2 hold runs,
+  3 end of a hold, from the vendor grid parser, unproven). A key uses a slot via key-map entry
+  `[0x17, slot, slot, 0]`. Not yet in the settings backup file (profile.rs).
 - **Per-key colours `0x09` (2026-11-24):** read `[1]=0x80|layer`, 8 pages × 18 RGB (slot order),
   write `[1]=layer` (acked `[09, layer]`), active layer `[1]=0x20` → reply `[1]`. Both layers were
   all black. **A colour write is not a no-op**: writing a layer makes it the active layer
@@ -276,6 +284,7 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
 | Backup and restore of all settings (Settings page; 9 sections) | Done. Probe round trip passed (everything written back, read again, identical). Save and Restore clicked in the real app: restored, the safety backup written first, keyboard identical afterwards |
 | Calibration (guided, all keys) | Done. **Run for real by Gert 2026-11-24**: all 61 keys reported done in 28 s, the keyboard announced Finished by itself, Stop was accepted, settings identical before/after (profile compare), still reports calibrated. Calibration data can't be read or backed up, so nothing is undoable except calibrating again |
 | Live travel test (Key test page: one-key depth readout, actuation marker, keyboard drawing) | Done. **Probe session with all 61 keys passed, and Gert used the app's Key test page on the real keyboard 2026-11-24: works well** (see Protocol essentials). Page and worker session checked with a simulated run (`FIZZ_KEYTEST_DEMO=1`, both themes). The start packet is still on the blocked list; only `Keyboard::start_travel_test` bypasses it. |
+| Advanced keys (tap/hold MT, toggle TGL; DKS shown and kept, not editable) | Built 2026-11-24. Protocol decoded from the vendor JS; `--read-advanced` and a no-op `--rewrite-advanced` (all 40 slots) verified on the real keyboard (all slots empty). **Real tap/hold saved from the GUI by Gert 2026-12-08 (Caps: tap Esc, hold L-Ctrl): works.** Toggle not yet tried. Hold-time unit (raw byte, vendor slider 150-250 step 10, assumed ms) and DKS step/travel semantics are unproven |
 | Packet log | Done |
 | Theme setting (System/Dark/Light, persisted) | Done |
 | Hot-plug reconnect / unplug detection | Built; unplug detection untested |
@@ -324,7 +333,7 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
    Keys, Light Settings, Trigger Settings, Switch Calibration, Other Settings, Theme Settings,
    Profile Settings (a "Default Profile", probably stored in the browser), Factory Reset (not built). Skip: profiles (no
    reply), locks (flag off), switch types (one type), sleep timer (blocked command).
-7. Release (after the features, per Gert): app icon, single `.exe`, GitHub Actions building Windows + Linux binaries; run on Linux once.
+7. Release: **1.0 released 2026-12-08** (tag `v1.0.0`). `.github/workflows/release.yml` builds Windows + Linux on GitHub when a release is published (or by hand with a tag) and uploads the zip/exe/tar.gz. Still to do: app icon, run on Linux once.
 
 ## Ideas / open questions
 - What do light-config `power` and `timer` bytes mean? Passed through unchanged for now.

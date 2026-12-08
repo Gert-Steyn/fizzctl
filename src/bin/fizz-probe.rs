@@ -12,6 +12,8 @@
 //! cargo run --bin fizz-probe -- --travel-stop
 //! cargo run --bin fizz-probe -- --travel-session 15   # vendor-style: all keys, 1 s heartbeat
 //! cargo run --bin fizz-probe -- --rewrite-socd
+//! cargo run --bin fizz-probe -- --read-advanced      # read-only: slots + which keys use them
+//! cargo run --bin fizz-probe -- --rewrite-advanced   # backs up, writes all 40 slots back unchanged, verifies
 //! cargo run --bin fizz-probe -- --read-macros
 //! cargo run --bin fizz-probe -- --macro-write-test
 //! cargo run --bin fizz-probe -- --dump-macro <slot>
@@ -68,6 +70,35 @@ fn main() {
     if std::env::args().any(|a| a == "--rewrite-triggers") {
         let ok = rewrite_triggers(&mut kb);
         std::process::exit(if ok { 0 } else { 2 });
+    }
+    if std::env::args().any(|a| a == "--read-advanced") {
+        kb.on_packet = None;
+        match kb.read_advanced() {
+            Ok(Some(slots)) => {
+                let used = slots.iter().flatten().count();
+                println!("
+Advanced keys: {used} of {} slots in use", slots.len());
+                for (i, s) in slots.iter().enumerate() {
+                    if let Some(s) = s {
+                        println!("  slot {i}: {s:?}");
+                    }
+                }
+                let km = kb.read_keymap(fizz::protocol::Layer::Default).ok().flatten();
+                if let Some(km) = km {
+                    for (slot, a) in km.iter().enumerate() {
+                        if let Some(n) = fizz::protocol::advanced_slot_of(*a) {
+                            println!("  key slot {slot} uses advanced slot {n}");
+                        }
+                    }
+                }
+            }
+            other => println!("
+Couldn't read advanced keys: {other:?}"),
+        }
+        return;
+    }
+    if std::env::args().any(|a| a == "--rewrite-advanced") {
+        std::process::exit(if rewrite_advanced(&mut kb) { 0 } else { 2 });
     }
     if std::env::args().any(|a| a == "--rewrite-socd") {
         let ok = rewrite_socd(&mut kb);
@@ -1339,4 +1370,50 @@ fn travel_session(kb: &mut Keyboard, secs: f32) -> bool {
     }
     println!("keyboard answers after stop: {alive}");
     error.is_none() && stopped.is_ok() && alive
+}
+
+/// No-op write of all 40 advanced-key slots: back up, write back, verify.
+fn rewrite_advanced(kb: &mut Keyboard) -> bool {
+    kb.on_packet = None;
+    let slots = match kb.read_advanced() {
+        Ok(Some(slots)) => slots,
+        other => {
+            println!("
+Couldn't read advanced keys ({other:?}), stopping without writing anything");
+            return false;
+        }
+    };
+    println!("
+{} of {} advanced-key slots in use", slots.iter().flatten().count(), slots.len());
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = format!("backups/advanced-{stamp}.txt");
+    let text: String = slots
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("{i}: {s:?}
+"))
+        .collect();
+    if let Err(e) = std::fs::create_dir_all("backups").and_then(|_| std::fs::write(&path, text)) {
+        println!("  couldn't write the backup ({e}), stopping without writing anything");
+        return false;
+    }
+    println!("  backup saved to {path}");
+    println!("Writing all 40 slots back unchanged");
+    match kb.write_advanced(&slots) {
+        Ok(Some(after)) => {
+            println!("  read-back matches {}", after == slots);
+            after == slots
+        }
+        Ok(None) => {
+            println!("  read-back incomplete");
+            false
+        }
+        Err(e) => {
+            println!("  write failed: {e}");
+            false
+        }
+    }
 }

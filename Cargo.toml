@@ -1,6 +1,6 @@
 [package]
 name = "fizz-control"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "Local configuration tool for the Redragon Fizz Magnetic Plus keyboard"
 default-run = "fizz-control"

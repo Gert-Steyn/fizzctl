@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actuation_page;
+mod advanced_page;
 mod app;
 mod backup;
 mod calibration_page;

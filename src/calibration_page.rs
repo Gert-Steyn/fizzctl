@@ -172,7 +172,7 @@ impl CalibrationPage {
                     main: key.label.to_owned(),
                     main_color: if is_done { p.success } else { p.text },
                     unsaved: false,
-                    swatch: None,
+                    light: None,
                     state: if is_done { KeyState::Done } else { KeyState::Rest },
                     tooltip: format!(
                         "{}: {}",

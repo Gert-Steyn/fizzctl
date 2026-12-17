@@ -120,7 +120,7 @@ def main() -> None:
 
     # Every `x=lookup` alias, transitively, in one pass.
     pairs: dict[str, set[str]] = {}
-    for m in re.finditer(r"([\w$]+)=([\w$]+)(?=[,;])", s):
+    for m in re.finditer(r"(?<![\w$])([\w$]+)=([\w$]+)(?=[,;])", s):
         pairs.setdefault(m.group(2), set()).add(m.group(1))
     aliases, stack = {lookup_name}, [lookup_name]
     while stack:

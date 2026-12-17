@@ -52,7 +52,7 @@ cargo clippy --all-targets                   # no warnings expected
 ```
 
 Dev-only env vars for screenshots (not persisted): `FIZZ_DEMO=1` (simulated keyboard, `src/demo.rs`:
-never opens a USB device, echoes saves back; use it for all UI work), `FIZZ_EFFECT=custom` (preview the Custom
+never opens a USB device, echoes saves back; use it for all UI work), `FIZZ_EFFECT=custom` or a mode number (show that
 effect on the Lighting page), `FIZZ_CAL_DEMO=1` (calibration page shows a simulated run and sends nothing),
 `FIZZ_MACRO_DEMO=1` (unsaved sample in macro slot 1), `FIZZ_RECORD=1` (start recording into
 macro slot 1; used by `tools/record_test.ps1`),
@@ -83,7 +83,9 @@ On Windows, launch with `Start-Process`, wait ~4–5 s for it to read the keyboa
 | `src/backup.rs` | Settings page "Backup and restore": save to file, list saved files, Restore with a confirmation dialog (warns on a different keyboard model). Files in the app data folder `profiles` (Windows: `%APPDATA%\Fizz control\data\profiles`). |
 | `src/recorder.rs` | Macro recorder core (egui-free, in the library): key-down/up events with timestamps become steps; keeps the macro valid (every press released, 40-step cap, releases owed reserved). `is_balanced` lives here. |
 | `src/capture.rs` | egui events to HID events for the recorder: `hid_code(egui::Key)`, `key_events` (reads `physical_key`, drops auto-repeat, turns `Copy`/`Cut`/`Paste` events back into C/X/V). |
-| `src/keyboard_view.rs` | Shared clickable keyboard drawing (raised keycaps in an inset tray; `KeyFace` per key incl. `swatch` and `state` rest/pressed/done, Ctrl/Shift-click to extend) and `capture_keys` (keep focus + lock Tab/arrows/Esc so key presses don't operate the UI; used by macro recording and calibration). |
+| `src/effects.rs` | What each lighting effect looks like (library, egui-free, tested): `colour(cfg, key, tick, presses)` worked out directly from the time. Our own code, modelled on the vendor preview's behaviour and timing. |
+| `src/light_preview.rs` | The animated keyboard on the Lighting page: keeps time, sample presses, clicks and typing for the effects that react to keys. 30 fps (about 12% of one core; 60 fps with the first drawing code took 48%). |
+| `src/keyboard_view.rs` | Shared clickable keyboard drawing (raised keycaps in an inset tray; `KeyFace` per key incl. `light` (backlight colour) and `state` rest/pressed/done, Ctrl/Shift-click to extend) and `capture_keys` (keep focus + lock Tab/arrows/Esc so key presses don't operate the UI; used by macro recording and calibration). |
 | `src/neu.rs` | The design system: dark neumorphic tokens, surfaces (`raised`, `inset`, `lit`), and every control the screens use (see Design). |
 | `src/demo.rs` | Simulated keyboard for `FIZZ_DEMO=1`: a made-up snapshot, and saves echoed back. |
 | `src/bin/fizz-probe.rs` | CLI diagnostics and the key-map write-back test. |
@@ -137,7 +139,7 @@ On Windows, launch with `Start-Process`, wait ~4–5 s for it to read the keyboa
 - App icon (2026-12-17): a lit gradient key in a charcoal tray with three "fizz" bubbles. Edit the SVGs in
   `assets/icon`, never the generated files, then run `tools/make_icon.py` and look at 16 px as well.
 - Page content goes inside `neu::scroll`, which reaches into the page padding so shadows aren't clipped.
-  Key mapping and Packet log don't use it: they fill the window and scroll their own list.
+  Key mapping, Packet log and Lighting place it themselves: they fill the window and scroll only a part.
 - `setting_row` uses `Sides::shrink_left().wrap()`: the control is laid out first and a long
   description wraps instead of widening the card (a long one used to push cards off-screen).
 - Always look at the result (screenshots in dark **and** light, and at 940x620) before calling UI work done.
@@ -309,7 +311,7 @@ On Windows, launch with `Start-Process`, wait ~4–5 s for it to read the keyboa
 | Feature | State |
 |---|---|
 | Device overview (name, firmware, build date, product code, serial, poll rate, calibration, features) | Done, read |
-| Key lighting (effect, brightness, speed, rainbow, colours, direction) | Done. Read and write verified (probe `--apply-light`, 2026-11-24); the GUI's Apply not yet tried by Gert |
+| Key lighting (effect, brightness, speed, rainbow, colours, direction) | Done. Read and write verified (probe `--apply-light`, 2026-11-24); the GUI's Apply not yet tried by Gert. Animated preview of all 14 effects since 2026-12-17; not yet compared side by side with the real keyboard |
 | Key mapping, default + Fn layers | Done. Read verified; write path verified with a no-op write. A real remap via the GUI's Save button not yet tried |
 | Actuation + rapid trigger (per key, multi-select) | Done. Read verified; write path verified with a no-op write. A real change via the GUI not yet tried |
 | Polling rate (1/2/4/8 kHz on Overview, applies immediately) | Done. No-op write verified; a real change via the GUI not yet tried |
@@ -371,7 +373,8 @@ On Windows, launch with `Start-Process`, wait ~4–5 s for it to read the keyboa
 7. Release: **1.0 released 2026-12-08** (tag `v1.0.0`). `.github/workflows/release.yml` builds Windows + Linux on GitHub when a release is published (or by hand with a tag) and uploads the zip/exe/tar.gz. App icon added 2026-12-17 (after 1.0; the Windows exe icon is untested until the next Windows build). Still to do: try saving settings to the real keyboard from Linux.
 
 ## Ideas / open questions
-- What do light-config `power` and `timer` bytes mean? Passed through unchanged for now.
+- What do light-config `power` and `timer` bytes mean? Passed through unchanged for now. The vendor preview
+  goes dark when `power` is not 0 (so 1 probably means lights off); unproven on the keyboard.
 - Does `0x14 02` mean factory reset or sleep-timer read on this firmware? Keep blocked until proven.
 - Fn layer "built-in actions": which Fn combos does the firmware provide (Fn+1..= → F1..F12?)? Could
   be listed in the UI once known (observe with the packet log / key tester).

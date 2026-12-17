@@ -10,6 +10,7 @@ mod demo;
 mod key_test_page;
 mod keyboard_view;
 mod keymap_page;
+mod light_preview;
 mod macros_page;
 mod neu;
 mod socd_page;

@@ -244,7 +244,7 @@ impl KeymapPage {
                     main_color,
                     unsaved: stored.is_some_and(|s| s[key.slot] != action),
                     tooltip: format!("{}: {}", key.label, describe_in(layer, action)),
-                    swatch: None,
+                    light: None,
                     state: KeyState::Rest,
                 }
             },

@@ -5,6 +5,7 @@
 //! Windows and Linux. See `PROTOCOL.md` for the reverse-engineered details.
 
 pub mod device;
+pub mod effects;
 pub mod keymap;
 pub mod profile;
 pub mod protocol;

@@ -202,6 +202,9 @@ pub mod size {
     pub const GAUGE: f32 = 208.0;
     pub const OVERVIEW_GAUGE: f32 = 320.0;
     pub const OVERVIEW_HEIGHT: f32 = 344.0;
+    /// The lighting preview: share of the page height, and its limit.
+    pub const PREVIEW_SHARE: f32 = 0.45;
+    pub const PREVIEW_MAX: f32 = 290.0;
     /// Side-by-side columns stack when the second would be narrower than this.
     pub const COLUMN_MIN: f32 = 280.0;
 }
@@ -663,6 +666,53 @@ pub fn lit(ui: &Ui, rect: Rect, r: f32, pressed: bool) -> Shape {
         shapes.push(top_light(&edge, Color32::from_white_alpha(80)).into());
     }
     Shape::Vec(shapes)
+}
+
+/// A keycap's face under a backlight: the light's own colour at full strength,
+/// mixed into the material by how bright the light is.
+fn backlight(surface: Color32, light: [f32; 3]) -> (Color32, f32) {
+    let strength = light.into_iter().fold(0.0, f32::max).clamp(0.0, 1.0);
+    if strength <= 0.0 {
+        return (surface, 0.0);
+    }
+    let [r, g, b] = light.map(|v| (v / strength * 255.0) as u8);
+    let colour = Color32::from_rgb(r, g, b);
+    (mix(surface, colour, strength * 0.88), strength)
+}
+
+/// A raised keycap with a light under it. `light` has components 0 to 1.
+pub fn backlit(ui: &Ui, rect: Rect, r: f32, light: [f32; 3], hovered: bool) -> Shape {
+    let p = palette(ui);
+    let (face, strength) = backlight(p.surface_top, light);
+    if strength <= 0.0 {
+        return raised(ui, rect, r, Lift::Key, hovered);
+    }
+    // Many of these are redrawn for every frame of an effect, so this is kept
+    // to one shadow and one glow.
+    let edge = outline(rect, r);
+    let (below, _) = backlight(p.surface_btm, light.map(|v| v * 0.85));
+    let face = if hovered { mix(face, p.knob_light, 0.12) } else { face };
+    Shape::Vec(vec![
+        blurred(rect, r, 3.0, 6.0, -1.0, p.shadow_dark),
+        blurred(rect, r, 1.0, 12.0, 1.0, face.gamma_multiply(0.6 * strength)),
+        fill(&edge, rect.center(), px(ui), |q| {
+            mix(face, below, (q.y - rect.top()) / rect.height())
+        })
+        .into(),
+        top_light(&edge, white((90.0 * strength) as u8)).into(),
+    ])
+}
+
+/// Text colour that stays readable on [`backlit`].
+pub fn on_backlit(ui: &Ui, light: [f32; 3]) -> Color32 {
+    let (face, _) = backlight(palette(ui).surface_top, light);
+    let luminance =
+        0.299 * f32::from(face.r()) + 0.587 * f32::from(face.g()) + 0.114 * f32::from(face.b());
+    if luminance > 140.0 {
+        Palette::LIGHT.text
+    } else {
+        Palette::DARK.text
+    }
 }
 
 /// An accent-gradient outline just inside `rect`.

@@ -146,7 +146,7 @@ impl KeyTestPage {
                     main: key.label.to_owned(),
                     main_color: if running { p.text } else { p.text_muted },
                     unsaved: false,
-                    swatch: None,
+                    light: None,
                     state: if pressed { KeyState::Pressed } else { KeyState::Rest },
                     tooltip: format!("{}: {:.2} mm", key.label, depth as f32 * unit),
                 }

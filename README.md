@@ -36,7 +36,7 @@ cargo run --bin fizz-probe -- --profile-roundtrip
 | Device info: name, firmware, build date, product code, serial | Read |
 | Polling rate (1/2/4/8 kHz) | Read and write |
 | Calibration state, supported features | Read |
-| Key lighting: effect, brightness, speed, rainbow, colours, direction | Read and write |
+| Key lighting: effect, brightness, speed, rainbow, colours, direction, with a live preview on screen | Read and write |
 | Per-key colours (Custom effect): paint keys on the keyboard drawing | Read and write |
 | Key mapping, default and Fn layers: keys, media, mouse, shortcuts, lighting controls | Read and write |
 | Actuation point and rapid trigger, per key or many keys at once | Read and write |
@@ -65,6 +65,14 @@ calibration**. The keyboard can't report its calibration back, so it can't be
 backed up; if a run goes wrong, calibrate again. Leaving the page, closing the
 app or unplugging the keyboard always ends calibration. A log of the keyboard's
 messages is saved in the app's data folder.
+
+### Lighting
+
+The drawing at the top of the Lighting page plays the chosen effect with your
+settings, before anything is sent. For effects that react to typing it shows
+sample presses; click its keys or type to try them. It's a close approximation:
+the keyboard runs its effects itself. With the Custom effect, the same drawing
+is where you paint the keys. **Apply lighting** sends the settings.
 
 ### Backup and restore
 

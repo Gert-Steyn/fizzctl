@@ -15,6 +15,7 @@ use crate::calibration_page::CalibrationPage;
 use crate::key_test_page::KeyTestPage;
 use crate::keyboard_view::{KeyFace, KeyState, keyboard_view};
 use crate::keymap_page::{KeymapPage, Outcome};
+use crate::light_preview::LightPreview;
 use crate::macros_page::MacrosPage;
 use crate::socd_page::SocdPage;
 use crate::worker::{LogEntry, Request, Snapshot, Update, Worker};
@@ -103,6 +104,7 @@ pub struct FizzApp {
     snapshot: Option<Snapshot>,
     /// Lighting being edited; `None` until the keyboard has been read.
     light_edit: Option<LightConfig>,
+    light_preview: LightPreview,
     keymap: KeymapPage,
     actuation: ActuationPage,
     socd: SocdPage,
@@ -169,6 +171,7 @@ impl FizzApp {
             device: None,
             snapshot: None,
             light_edit: None,
+            light_preview: LightPreview::new(),
             keymap,
             actuation,
             socd: SocdPage::default(),
@@ -216,11 +219,11 @@ impl FizzApp {
                     // Keep unsaved edits; otherwise follow the keyboard.
                     if self.light_edit.is_none() || self.light_edit == device_light {
                         self.light_edit = snapshot.light;
-                        // Developer override for screenshots: preview the Custom effect.
-                        if std::env::var("FIZZ_EFFECT").is_ok_and(|v| v == "custom")
+                        // Developer override for screenshots: "custom" or a mode number.
+                        if let Ok(effect) = std::env::var("FIZZ_EFFECT")
                             && let Some(edit) = self.light_edit.as_mut()
                         {
-                            edit.mode = p::CUSTOM_LIGHT_MODE;
+                            edit.mode = effect.parse().unwrap_or(p::CUSTOM_LIGHT_MODE);
                         }
                     }
                     let device_colours = self.snapshot.as_ref().and_then(|s| s.colours.clone());
@@ -624,188 +627,159 @@ impl FizzApp {
         let busy = self.applying || self.saving_colours;
         let colours_changed = self.colour_edit.is_some() && self.colour_edit != snap.colours;
 
+        let custom = edit.mode == p::CUSTOM_LIGHT_MODE;
         ui.horizontal(|ui| {
-            ui.set_min_height(size::CONTROL_SM);
+            ui.set_min_height(size::CONTROL);
             neu::heading(ui, "Key lighting");
             if edit != device_light || colours_changed {
                 neu::badge(ui, "Unsaved changes", Tone::Accent);
             }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if busy {
+                    neu::spinner(ui);
+                    ui.label(neu::text("Applying", Type::Body).color(p.text_secondary));
+                    return;
+                }
+                if neu::primary_button(ui, "Apply lighting").clicked() {
+                    self.apply_lighting(&snap, edit, edit != device_light, colours_changed);
+                }
+                if neu::button_if(ui, edit != device_light || colours_changed, "Discard changes")
+                    .clicked()
+                {
+                    edit = device_light;
+                    self.colour_edit = snap.colours.clone();
+                }
+            });
         });
-        ui.add_space(space::S3);
-        let custom = edit.mode == p::CUSTOM_LIGHT_MODE;
-        ui.add_enabled_ui(!busy, |ui| {
-            neu::card(ui, |ui| {
-                neu::setting_row(ui, "Effect", None, |ui| {
-                    neu::picker(ui, "effect", p::mode_name(edit.mode), |ui| {
+        ui.add_space(space::S4);
+
+        // The drawing stays in view while the settings below it scroll.
+        let height = (ui.available_height() * size::PREVIEW_SHARE).min(size::PREVIEW_MAX);
+        let hint = if custom {
+            ui.add_enabled_ui(!busy, |ui| self.key_colours(ui, &snap, height));
+            "Click a key to paint it. Ctrl-click a key to pick up its colour. Black keys are off."
+        } else if fizz::effects::has_preview(edit.mode) {
+            self.light_preview.show(ui, &edit, max_brightness, height);
+            if fizz::effects::needs_presses(edit.mode) {
+                "This effect reacts to typing. Click keys or type to try it."
+            } else {
+                "A preview of your settings. The keyboard itself may look slightly different."
+            }
+        } else {
+            "There is no preview for this effect."
+        };
+        ui.add_space(space::S2);
+        ui.label(neu::text(hint, Type::Small).color(p.text_muted));
+        ui.add_space(space::S2);
+
+        neu::scroll(ui, "lighting-settings", |ui| {
+            ui.add_enabled_ui(!busy, |ui| {
+                neu::card(ui, |ui| {
+                    neu::setting_row(ui, "Effect", None, |ui| {
+                        neu::picker(ui, "effect", p::mode_name(edit.mode), |ui| {
                             for mode in &modes {
                                 ui.selectable_value(&mut edit.mode, *mode, p::mode_name(*mode));
                             }
                         });
-                });
-                neu::divider(ui);
-                neu::setting_row(ui, "Brightness", None, |ui| {
-                    neu::slider(ui, &mut edit.brightness, 0..=max_brightness, 1.0, 0, "");
-                });
-                if custom {
-                    return;
-                }
-                neu::divider(ui);
-                neu::setting_row(ui, "Speed", Some("For animated effects."), |ui| {
-                    neu::slider(ui, &mut edit.speed, 0..=max_speed, 1.0, 0, "");
-                });
-                neu::divider(ui);
-                neu::setting_row(
-                    ui,
-                    "Rainbow colours",
-                    Some("Cycle through all colours instead of using the colour below."),
-                    |ui| {
-                        neu::toggle(ui, &mut edit.full_color, "Rainbow colours");
-                    },
-                );
-                neu::divider(ui);
-                neu::setting_row(ui, "Colour", None, |ui| {
-                    neu::colour_button(ui, &mut edit.foreground);
-                    ui.label(neu::value_text(ui, hex_color(edit.foreground), true));
-                });
-                neu::divider(ui);
-                neu::setting_row(
-                    ui,
-                    "Background colour",
-                    Some("Used by effects that light keys over a base colour."),
-                    |ui| {
-                        neu::colour_button(ui, &mut edit.background);
-                        ui.label(neu::value_text(ui, hex_color(edit.background), true));
-                    },
-                );
-                neu::divider(ui);
-                neu::setting_row(ui, "Direction", Some("For moving effects."), |ui| {
-                    neu::picker(ui, "direction", p::direction_name(edit.direction), |ui| {
-                            for d in 0..6 {
-                                ui.selectable_value(&mut edit.direction, d, p::direction_name(d));
-                            }
-                        });
+                    });
+                    if custom {
+                        neu::divider(ui);
+                        self.brush_row(ui);
+                    }
+                    neu::divider(ui);
+                    neu::setting_row(ui, "Brightness", None, |ui| {
+                        neu::slider(ui, &mut edit.brightness, 0..=max_brightness, 1.0, 0, "");
+                    });
+                    if !custom {
+                        effect_settings(ui, &mut edit, max_speed);
+                    }
                 });
             });
         });
         self.light_edit = Some(edit);
+    }
 
-        if custom {
-            ui.add_space(space::S6);
-            ui.add_enabled_ui(!busy, |ui| self.key_colours(ui, &snap));
+    fn apply_lighting(
+        &mut self,
+        snap: &Snapshot,
+        edit: LightConfig,
+        light_changed: bool,
+        colours_changed: bool,
+    ) {
+        if !light_changed && !colours_changed {
+            self.notify(Notice::Success(
+                "The keyboard already has these settings.".into(),
+            ));
+            return;
         }
+        // Colours first. Writing colours switches the keyboard to the Custom
+        // effect with that effect's own stored brightness, so the lighting
+        // settings must always follow a colour write.
+        let mut sent_colours = false;
+        if colours_changed
+            && let (Some(layer), Some(colours)) = (snap.colour_layer, self.colour_edit.clone())
+        {
+            self.saving_colours = true;
+            sent_colours = true;
+            let _ = self.worker.tx.send(Request::SaveColours(layer, colours));
+        }
+        if light_changed || sent_colours {
+            self.applying = true;
+            let _ = self.worker.tx.send(Request::ApplyLight(edit));
+        }
+    }
 
-        ui.add_space(space::S5);
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let light_changed = edit != device_light;
-                let changed = light_changed || colours_changed;
-                if busy {
-                    neu::spinner(ui);
-                    ui.label(neu::text("Applying", Type::Body).color(p.text_secondary));
-                } else {
-                    if neu::primary_button(ui, "Apply lighting").clicked() {
-                        if changed {
-                            // Colours first. Writing colours switches the keyboard to the
-                            // Custom effect with that effect's own stored brightness, so
-                            // the lighting settings must always follow a colour write.
-                            let mut sent_colours = false;
-                            if colours_changed
-                                && let (Some(layer), Some(colours)) =
-                                    (snap.colour_layer, self.colour_edit.clone())
-                            {
-                                self.saving_colours = true;
-                                sent_colours = true;
-                                let _ = self.worker.tx.send(Request::SaveColours(layer, colours));
-                            }
-                            if light_changed || sent_colours {
-                                self.applying = true;
-                                let _ = self.worker.tx.send(Request::ApplyLight(edit));
-                            }
-                        } else {
-                            self.notify(Notice::Success(
-                                "The keyboard already has these settings.".into(),
-                            ));
-                        }
-                    }
-                    if neu::button_if(ui, changed, "Discard changes").clicked()
-                    {
-                        self.light_edit = Some(device_light);
-                        self.colour_edit = snap.colours.clone();
-                    }
+    /// The Custom effect's brush.
+    fn brush_row(&mut self, ui: &mut Ui) {
+        let Some(colours) = self.colour_edit.as_mut() else {
+            return;
+        };
+        neu::setting_row(ui, "Brush", Some("The colour that clicking a key paints."), |ui| {
+            if neu::ghost_button(ui, "Clear all keys").clicked() {
+                colours.fill([0, 0, 0]);
+            }
+            if neu::ghost_button(ui, "Fill all keys").clicked() {
+                for key in fizz::keymap::LAYOUT {
+                    colours[key.slot] = self.brush;
                 }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    ui.label(
-                        neu::text("Changes are sent when you apply them.", Type::Small)
-                            .color(p.text_muted),
-                    );
-                });
-            });
+            }
+            ui.label(neu::value_text(ui, hex_color(self.brush), true));
+            neu::colour_button(ui, &mut self.brush);
         });
     }
 
-    /// The Custom effect's per-key colours: a brush and the keyboard drawing.
-    fn key_colours(&mut self, ui: &mut Ui, snap: &Snapshot) {
+    /// The Custom effect's per-key colours, painted on the keyboard drawing.
+    fn key_colours(&mut self, ui: &mut Ui, snap: &Snapshot, height: f32) {
         let p = neu::palette(ui);
-        let Some(mut colours) = self.colour_edit.clone() else {
+        let Some(colours) = self.colour_edit.as_mut() else {
             return;
         };
-        let stored = snap.colours.clone();
-        section_heading(ui, "Key colours");
-        neu::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            neu::setting_row(
-                ui,
-                "Brush",
-                Some("Click a key to paint it. Ctrl-click a key to pick up its colour."),
-                |ui| {
-                    if neu::ghost_button(ui, "Clear all keys").clicked() {
-                        colours.fill([0, 0, 0]);
-                    }
-                    if neu::ghost_button(ui, "Fill all keys").clicked() {
-                        for key in fizz::keymap::LAYOUT {
-                            colours[key.slot] = self.brush;
-                        }
-                    }
-                    ui.label(neu::value_text(ui, hex_color(self.brush), true));
-                    neu::colour_button(ui, &mut self.brush);
-                },
-            );
-            ui.add_space(space::S3);
-            let clicked = keyboard_view(
-                ui,
-                "colours",
-                f32::INFINITY,
-                |_| false,
-                |key| {
-                    let c = colours[key.slot];
-                    KeyFace {
-                        top: String::new(),
-                        main: key.label.to_owned(),
-                        main_color: p.text,
-                        unsaved: stored.as_ref().is_some_and(|s| s[key.slot] != c),
-                        swatch: Some(c),
-                        state: KeyState::Rest,
-                        tooltip: format!("{}: {}", key.label, hex_color(c)),
-                    }
-                },
-            );
-            if let Some(click) = clicked {
-                if click.extend {
-                    self.brush = colours[click.slot];
-                } else {
-                    colours[click.slot] = self.brush;
+        let stored = snap.colours.as_ref();
+        let clicked = keyboard_view(
+            ui,
+            "colours",
+            height,
+            |_| false,
+            |key| {
+                let c = colours[key.slot];
+                KeyFace {
+                    top: String::new(),
+                    main: key.label.to_owned(),
+                    main_color: p.text,
+                    unsaved: stored.is_some_and(|s| s[key.slot] != c),
+                    light: Some(c.map(|v| f32::from(v) / 255.0)),
+                    state: KeyState::Rest,
+                    tooltip: format!("{}: {}", key.label, hex_color(c)),
                 }
+            },
+        );
+        if let Some(click) = clicked {
+            if click.extend {
+                self.brush = colours[click.slot];
+            } else {
+                colours[click.slot] = self.brush;
             }
-            ui.add_space(space::S2);
-            ui.label(
-                neu::text(
-                    "Black keys are off. The colours are stored on the keyboard and shown by the Custom effect.",
-                    Type::Small,
-                )
-                .color(p.text_muted),
-            );
-        });
-        self.colour_edit = Some(colours);
+        }
     }
 
     fn packets(&mut self, ui: &mut Ui) {
@@ -947,8 +921,8 @@ impl eframe::App for FizzApp {
                 ui.set_max_width(ui.available_width().min(size::CONTENT_MAX));
                 self.notice(ui);
                 let page = self.page;
-                if matches!(page, Page::Packets | Page::Keymap) {
-                    // These fill the window and scroll a list of their own.
+                if matches!(page, Page::Packets | Page::Keymap | Page::Lighting) {
+                    // These fill the window and scroll a part of their own.
                     ui.add_space(space::S4);
                     self.page_contents(ui, page);
                     return;
@@ -965,6 +939,46 @@ impl eframe::App for FizzApp {
 fn section_heading(ui: &mut Ui, title: &str) {
     neu::heading(ui, title);
     ui.add_space(space::S3);
+}
+
+/// The settings that shape an effect: speed, colours and direction.
+fn effect_settings(ui: &mut Ui, edit: &mut LightConfig, max_speed: u8) {
+    neu::divider(ui);
+    neu::setting_row(ui, "Speed", Some("For animated effects."), |ui| {
+        neu::slider(ui, &mut edit.speed, 0..=max_speed, 1.0, 0, "");
+    });
+    neu::divider(ui);
+    neu::setting_row(
+        ui,
+        "Rainbow colours",
+        Some("Cycle through all colours instead of using the colour below."),
+        |ui| {
+            neu::toggle(ui, &mut edit.full_color, "Rainbow colours");
+        },
+    );
+    neu::divider(ui);
+    neu::setting_row(ui, "Colour", None, |ui| {
+        neu::colour_button(ui, &mut edit.foreground);
+        ui.label(neu::value_text(ui, hex_color(edit.foreground), true));
+    });
+    neu::divider(ui);
+    neu::setting_row(
+        ui,
+        "Background colour",
+        Some("Used by effects that light keys over a base colour."),
+        |ui| {
+            neu::colour_button(ui, &mut edit.background);
+            ui.label(neu::value_text(ui, hex_color(edit.background), true));
+        },
+    );
+    neu::divider(ui);
+    neu::setting_row(ui, "Direction", Some("For moving effects."), |ui| {
+        neu::picker(ui, "direction", p::direction_name(edit.direction), |ui| {
+            for d in 0..6 {
+                ui.selectable_value(&mut edit.direction, d, p::direction_name(d));
+            }
+        });
+    });
 }
 
 /// Name, firmware and identifiers of the connected keyboard.

@@ -30,9 +30,10 @@ pub struct KeyFace {
     pub main_color: Color32,
     /// Shows the unsaved-change dot.
     pub unsaved: bool,
-    /// A colour bar along the bottom of the keycap (per-key lighting).
-    pub swatch: Option<[u8; 3]>,
+    /// Backlight shining through the keycap, components 0 to 1. Black is off.
+    pub light: Option<[f32; 3]>,
     pub state: KeyState,
+    /// Shown on hover. Empty for none.
     pub tooltip: String,
 }
 
@@ -91,7 +92,8 @@ pub fn keyboard_view(
         let face = face(key);
         let enabled = ui.is_enabled();
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, &face.tooltip)
+            let name = if face.tooltip.is_empty() { key.label } else { &face.tooltip };
+            egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name)
         });
         let r = radius::KEY;
         let painter = ui.painter();
@@ -102,6 +104,8 @@ pub fn keyboard_view(
             neu::lit(ui, rect, r, true)
         } else if sunk {
             neu::inset(ui, rect, r, 8.0)
+        } else if let Some(light) = face.light {
+            neu::backlit(ui, rect, r, light, response.hovered())
         } else {
             neu::raised(ui, rect, r, Lift::Key, response.hovered())
         });
@@ -116,14 +120,11 @@ pub fn keyboard_view(
 
         let color = match face.state {
             KeyState::Pressed => p.on_accent,
-            _ => face.main_color,
+            _ => face
+                .light
+                .map_or(face.main_color, |light| neu::on_backlit(ui, light)),
         };
-        // A colour bar takes the bottom of the cap; centre the text above it.
-        let bar_height = space::S2 + space::S1;
-        let mut middle = rect.center();
-        if face.swatch.is_some() {
-            middle.y -= bar_height / 2.0 + space::S1;
-        }
+        let middle = rect.center();
         let wrap = rect.width() - space::S2 * 2.0;
         let mut job = egui::text::LayoutJob::simple(face.main, print(Type::Key), color, wrap);
         job.wrap.max_rows = 2;
@@ -138,25 +139,14 @@ pub fn keyboard_view(
         }
         painter.galley(pos2(middle.x, y + top_height), main, color);
 
-        if let Some([r, g, b]) = face.swatch {
-            let bar = Rect::from_min_max(
-                pos2(rect.left() + space::S3, rect.bottom() - space::S3 - bar_height + space::S1),
-                pos2(rect.right() - space::S3, rect.bottom() - space::S3 + space::S1),
-            );
-            painter.add(neu::inset(ui, bar, bar_height / 2.0, 4.0));
-            // Black means off: leave the groove empty.
-            if [r, g, b] != [0, 0, 0] {
-                painter.rect_filled(bar, bar_height / 2.0, Color32::from_rgb(r, g, b));
-            }
-        }
-
         if face.unsaved {
             let dot = rect.right_top() + Vec2::new(-space::S3, space::S3);
             painter.circle_filled(dot, space::S2 - 1.0, p.accent);
         }
-        response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(face.tooltip);
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if !face.tooltip.is_empty() {
+            response.on_hover_text(face.tooltip);
+        }
     }
     clicked
 }

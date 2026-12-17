@@ -8,7 +8,7 @@ use lucide_icons::Icon;
 use fizz::keymap::{self, CATALOGUE, kind};
 use fizz::protocol::{KeyAction, SOCD_SLOTS, SocdPair, SocdPower, socd_mode};
 
-use crate::graphite::{self, Tone, Type, size, space};
+use crate::neu::{self, Tone, Type, space};
 use crate::worker::{Request, Snapshot};
 
 /// Name of a key from its HID usage code.
@@ -34,9 +34,7 @@ fn shortcut_text(power: &SocdPower) -> Option<String> {
 }
 
 fn mode_picker(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, mode: &mut u8) {
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(socd_mode::name(*mode))
-        .show_ui(ui, |ui| {
+    neu::picker(ui, id, socd_mode::name(*mode), |ui| {
             for m in socd_mode::ALL {
                 ui.selectable_value(mode, m, socd_mode::name(m));
             }
@@ -44,9 +42,7 @@ fn mode_picker(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, mode: &m
 }
 
 fn key_picker(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, code: &mut u8) {
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(key_name(*code))
-        .show_ui(ui, |ui| {
+    neu::picker(ui, id, key_name(*code), |ui| {
             for def in CATALOGUE.iter().filter(|d| d.action.kind == kind::KEY) {
                 ui.selectable_value(code, def.action.code, def.name);
             }
@@ -120,9 +116,9 @@ impl SocdPage {
 
     pub fn show(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
         let (Some(power), Some(mut pairs)) = (self.power, self.edit.clone()) else {
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::CircleAlert.unicode()),
+                Icon::CircleAlert.unicode(),
                 "Couldn't read the SOCD settings",
                 "The keyboard didn't answer the SOCD requests. Read it again to retry.",
                 Some("Read again"),
@@ -130,10 +126,10 @@ impl SocdPage {
             .then(|| tx.send(Request::Refresh));
             return;
         };
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let changed = self.edit != self.stored;
 
-        graphite::banner(
+        neu::banner(
             ui,
             Tone::Warning,
             Icon::TriangleAlert.unicode(),
@@ -142,8 +138,8 @@ impl SocdPage {
         ui.add_space(space::S5);
 
         // --- on / off ------------------------------------------------------
-        graphite::card(ui, |ui| {
-            graphite::setting_row(
+        neu::card(ui, |ui| {
+            neu::setting_row(
                 ui,
                 "Snap tap (SOCD)",
                 Some("When both keys of a pair are held, decide which one counts, using the pairs below. Applies immediately."),
@@ -151,25 +147,26 @@ impl SocdPage {
                     let mut on = self.setting_power.unwrap_or(power.on);
                     let pending = self.setting_power.is_some();
                     if ui
-                        .add_enabled(!pending, egui::Checkbox::without_text(&mut on))
+                        .add_enabled_ui(!pending, |ui| neu::toggle(ui, &mut on, "Snap tap (SOCD)"))
+                        .inner
                         .changed()
                     {
                         self.setting_power = Some(on);
                         let _ = tx.send(Request::SetSocdPower(on));
                     }
                     if pending {
-                        ui.add(egui::Spinner::new().size(size::ICON));
+                        neu::spinner(ui);
                     }
                 },
             );
             if let Some(shortcut) = shortcut_text(&power) {
-                graphite::divider(ui);
-                graphite::setting_row(
+                neu::divider(ui);
+                neu::setting_row(
                     ui,
                     "Keyboard shortcut",
                     Some("The keys the keyboard reports for turning SOCD on and off."),
                     |ui| {
-                        ui.label(graphite::value_text(ui, shortcut, false));
+                        ui.label(neu::value_text(ui, shortcut, false));
                     },
                 );
             }
@@ -179,47 +176,45 @@ impl SocdPage {
         ui.add_space(space::S6);
         let used = pairs.iter().flatten().count();
         ui.horizontal(|ui| {
-            ui.label(graphite::text("Key pairs", Type::Heading));
-            graphite::badge(ui, &format!("{used} of {SOCD_SLOTS}"), Tone::Neutral);
+            ui.label(neu::text("Key pairs", Type::Heading));
+            neu::badge(ui, &format!("{used} of {SOCD_SLOTS}"), Tone::Neutral);
             if changed {
-                graphite::badge(ui, "Unsaved changes", Tone::Accent);
+                neu::badge(ui, "Unsaved changes", Tone::Accent);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.saving {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    ui.label(graphite::text("Saving", Type::Body).color(p.text_secondary));
+                    neu::spinner(ui);
+                    ui.label(neu::text("Saving", Type::Body).color(p.text_secondary));
                     return;
                 }
-                if graphite::primary_button(ui, "Save pairs").clicked() && changed {
+                if neu::primary_button(ui, "Save pairs").clicked() && changed {
                     self.saving = true;
                     let _ = tx.send(Request::SaveSocdPairs(pairs.clone()));
                 }
-                if ui
-                    .add_enabled(changed, egui::Button::new("Discard changes"))
-                    .clicked()
+                if neu::button_if(ui, changed, "Discard changes").clicked()
                 {
                     self.edit = self.stored.clone();
                     pairs = self.edit.clone().unwrap_or_default();
                 }
             });
         });
-        ui.add_space(space::S2);
+        ui.add_space(space::S4);
 
         let mut added = false;
         ui.add_enabled_ui(!self.saving, |ui| {
-            graphite::card(ui, |ui| {
+            neu::card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let mut remove = None;
                 let mut first = true;
                 for (slot, entry) in pairs.iter_mut().enumerate() {
                     let Some(pair) = entry else { continue };
                     if !first {
-                        graphite::divider(ui);
+                        neu::divider(ui);
                     }
                     first = false;
                     let title = format!("{} + {}", key_name(pair.key1), key_name(pair.key2));
-                    graphite::setting_row(ui, &title, None, |ui| {
-                        if graphite::icon_button(ui, Icon::Trash2.unicode(), "Remove pair").clicked() {
+                    neu::setting_row(ui, &title, None, |ui| {
+                        if neu::icon_button(ui, Icon::Trash2.unicode(), "Remove pair").clicked() {
                             remove = Some(slot);
                         }
                         mode_picker(ui, ("socd-mode", slot), &mut pair.mode);
@@ -230,15 +225,15 @@ impl SocdPage {
                 }
                 if used == 0 {
                     ui.label(
-                        graphite::text("No pairs yet. Add one below.", Type::Body)
+                        neu::text("No pairs yet. Add one below.", Type::Body)
                             .color(p.text_secondary),
                     );
                 }
 
                 // Add a pair.
-                graphite::divider(ui);
+                neu::divider(ui);
                 ui.add_space(space::S3);
-                ui.label(graphite::text("Add a pair", Type::Label));
+                ui.label(neu::text("Add a pair", Type::Label));
                 ui.add_space(space::S2);
                 let duplicate = pairs.iter().flatten().any(|q| {
                     (q.key1, q.key2) == (self.new_key1, self.new_key2)
@@ -256,12 +251,10 @@ impl SocdPage {
                 };
                 ui.horizontal(|ui| {
                     key_picker(ui, "socd-new-key1", &mut self.new_key1);
-                    ui.label(graphite::text("+", Type::Label).color(p.text_muted));
+                    ui.label(neu::text("+", Type::Label).color(p.text_muted));
                     key_picker(ui, "socd-new-key2", &mut self.new_key2);
                     mode_picker(ui, "socd-new-mode", &mut self.new_mode);
-                    if ui
-                        .add_enabled(problem.is_none(), egui::Button::new("Add pair"))
-                        .clicked()
+                    if neu::button_if(ui, problem.is_none(), "Add pair").clicked()
                         && let Some(slot) = free
                     {
                         pairs[slot] = Some(SocdPair {
@@ -274,7 +267,7 @@ impl SocdPage {
                     }
                 });
                 if let Some(problem) = problem {
-                    graphite::field_hint(ui, problem, false);
+                    neu::field_hint(ui, problem, false);
                 }
             });
         });

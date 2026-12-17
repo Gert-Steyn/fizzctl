@@ -1,4 +1,5 @@
 /target
 /backups
+/dist
 # Saved copy of the vendor's web configurator: third-party files, kept local only.
 /Online Keyboard Driver*

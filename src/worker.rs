@@ -131,7 +131,14 @@ impl Worker {
         let (upd_tx, upd_rx) = mpsc::channel();
         thread::Builder::new()
             .name("keyboard".into())
-            .spawn(move || run(ctx, req_rx, upd_tx))
+            .spawn(move || {
+                let link = Link { ctx, tx: upd_tx };
+                if crate::demo::requested() {
+                    crate::demo::run(req_rx, &link);
+                } else {
+                    run(link, req_rx);
+                }
+            })
             .expect("couldn't start the keyboard thread");
         Self {
             tx: req_tx,
@@ -140,21 +147,20 @@ impl Worker {
     }
 }
 
-struct Link {
+pub struct Link {
     ctx: egui::Context,
     tx: Sender<Update>,
 }
 
 impl Link {
-    fn send(&self, update: Update) -> bool {
+    pub fn send(&self, update: Update) -> bool {
         let ok = self.tx.send(update).is_ok();
         self.ctx.request_repaint();
         ok
     }
 }
 
-fn run(ctx: egui::Context, rx: Receiver<Request>, tx: Sender<Update>) {
-    let link = Link { ctx, tx };
+fn run(link: Link, rx: Receiver<Request>) {
     let mut api = loop {
         match hidapi::HidApi::new() {
             Ok(api) => break api,

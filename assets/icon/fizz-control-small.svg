@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Fizz control</title>
+  <!-- The icon for 32 px and below: same key and bubbles, but a thinner tile,
+       no soft shadows, and bubbles big enough to survive at 16 px. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#444953"/><stop offset="1" stop-color="#24272C"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DC5CFF"/><stop offset=".5" stop-color="#8B52FF"/>
+      <stop offset="1" stop-color="#2A6BFF"/>
+    </linearGradient>
+    <linearGradient id="skirt" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A63BD6"/><stop offset=".5" stop-color="#5A2CC4"/>
+      <stop offset="1" stop-color="#1A45BD"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#tile)"/>
+  <rect x="3" y="3" width="26" height="26" rx="6" fill="#17191C"/>
+  <rect x="4" y="4" width="24" height="24" rx="5.5" fill="url(#skirt)"/>
+  <rect x="4" y="4" width="24" height="21" rx="5.5" fill="url(#accent)"/>
+  <g fill="#FFF">
+    <circle cx="13" cy="17.6" r="5"/><circle cx="21.8" cy="12" r="3.2"/><circle cx="14.4" cy="8.2" r="1.9"/>
+  </g>
+</svg>

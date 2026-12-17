@@ -1,19 +1,19 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use egui::{Align, Layout, ScrollArea, Ui};
+use egui::{Align, Layout, Margin, ScrollArea, Ui};
 use lucide_icons::Icon;
 
 use fizz::device::{Dir, Ident, PRODUCT_IDS};
 use fizz::protocol::{self as p, Layer, LightConfig};
 
-use crate::graphite::{self, Tone, Type, size, space};
+use crate::neu::{self, Gauge, Lift, Side, Tone, Type, radius, size, space};
 use crate::actuation_page::ActuationPage;
 use crate::backup::BackupSection;
 use crate::advanced_page::AdvancedPage;
 use crate::calibration_page::CalibrationPage;
 use crate::key_test_page::KeyTestPage;
-use crate::keyboard_view::{KeyFace, keyboard_view};
+use crate::keyboard_view::{KeyFace, KeyState, keyboard_view};
 use crate::keymap_page::{KeymapPage, Outcome};
 use crate::macros_page::MacrosPage;
 use crate::socd_page::SocdPage;
@@ -129,7 +129,7 @@ impl FizzApp {
         let theme = cc
             .storage
             .and_then(|s| eframe::get_value(s, THEME_KEY))
-            .unwrap_or(ThemeChoice::System);
+            .unwrap_or(ThemeChoice::Dark);
         cc.egui_ctx.set_theme(theme.preference());
 
         // Developer overrides for screenshots; not persisted.
@@ -379,52 +379,57 @@ impl FizzApp {
     // Shell
     // -----------------------------------------------------------------------
 
+    /// A raised slab holding the app's name and the pages.
     fn sidebar(&mut self, ui: &mut Ui) {
-        ui.add_space(space::S2);
-        ui.horizontal(|ui| {
-            ui.add_space(space::S3);
-            ui.label(graphite::text("Fizz control", Type::Heading));
-        });
-        ui.add_space(space::S4);
-        for page in [
-            Page::Overview,
-            Page::Keymap,
-            Page::Actuation,
-            Page::Calibration,
-            Page::KeyTest,
-            Page::Socd,
-            Page::Advanced,
-            Page::Macros,
-            Page::Lighting,
-            Page::Packets,
-        ] {
-            if graphite::nav_row(ui, Some(page.icon()), page.title(), self.page == page).clicked()
-            {
-                self.page = page;
-            }
+        let slab = ui.max_rect();
+        ui.painter()
+            .add(neu::raised(ui, slab, radius::CARD, Lift::Card, false));
+        egui::Frame::new()
+            .inner_margin(Margin::same(space::S4 as i8))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = space::S2;
+                neu::brand(ui, Icon::Keyboard.unicode(), "Fizz control");
+                ui.add_space(space::S3);
+                for page in [
+                    Page::Overview,
+                    Page::Keymap,
+                    Page::Actuation,
+                    Page::Calibration,
+                    Page::KeyTest,
+                    Page::Socd,
+                    Page::Advanced,
+                    Page::Macros,
+                    Page::Lighting,
+                    Page::Packets,
+                ] {
+                    self.nav(ui, page);
+                }
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    self.nav(ui, Page::Settings);
+                });
+            });
+    }
+
+    fn nav(&mut self, ui: &mut Ui, page: Page) {
+        if neu::nav_row(ui, page.icon(), page.title(), self.page == page).clicked() {
+            self.page = page;
         }
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            let page = Page::Settings;
-            if graphite::nav_row(ui, Some(page.icon()), page.title(), self.page == page).clicked()
-            {
-                self.page = page;
-            }
-        });
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
-            ui.label(graphite::text(self.page.title(), Type::Heading));
+            ui.label(neu::text(self.page.title(), Type::Title).color(neu::palette(ui).text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = space::S5;
                 if self.device.is_some()
-                    && graphite::icon_button(ui, Icon::RefreshCw.unicode(), "Read keyboard again")
+                    && neu::round_button(ui, Icon::RefreshCw.unicode(), "Read keyboard again")
                         .clicked()
                 {
                     self.refresh();
                 }
                 match &self.device {
-                    Some(_) => graphite::badge(ui, "Connected", Tone::Success),
-                    None => graphite::badge(ui, "Not connected", Tone::Neutral),
+                    Some(_) => neu::badge(ui, "Connected", Tone::Success),
+                    None => neu::badge(ui, "Not connected", Tone::Neutral),
                 };
             });
         });
@@ -441,14 +446,14 @@ impl FizzApp {
         }
         match notice {
             Notice::Success(m) => {
-                graphite::banner(ui, Tone::Success, Icon::CircleCheck.unicode(), m);
+                neu::banner(ui, Tone::Success, Icon::CircleCheck.unicode(), m);
                 ui.ctx().request_repaint_after(NOTICE_FOR);
             }
             Notice::Error(m) => {
-                graphite::banner(ui, Tone::Danger, Icon::CircleAlert.unicode(), m);
+                neu::banner(ui, Tone::Danger, Icon::CircleAlert.unicode(), m);
             }
         }
-        ui.add_space(space::S5);
+        ui.add_space(space::S4);
     }
 
     // -----------------------------------------------------------------------
@@ -460,9 +465,9 @@ impl FizzApp {
     fn connected_or_placeholder(&self, ui: &mut Ui) -> Option<Snapshot> {
         if self.device.is_none() {
             ui.add_space(space::S8);
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::Unplug.unicode()),
+                Icon::Unplug.unicode(),
                 "No keyboard connected",
                 "Plug in the Fizz Magnetic Plus with its USB cable. It's detected automatically.",
                 None,
@@ -474,14 +479,38 @@ impl FizzApp {
             None => {
                 ui.add_space(space::S8);
                 ui.vertical_centered(|ui| {
-                    ui.add(egui::Spinner::new().size(size::ICON));
+                    neu::spinner(ui);
                     ui.label(
-                        graphite::text("Reading keyboard", Type::Body)
-                            .color(graphite::palette(ui).text_secondary),
+                        neu::text("Reading keyboard", Type::Body)
+                            .color(neu::palette(ui).text_secondary),
                     );
                 });
                 None
             }
+        }
+    }
+
+    fn page_contents(&mut self, ui: &mut Ui, page: Page) {
+        match page {
+            Page::Overview => return self.overview(ui),
+            Page::Lighting => return self.lighting(ui),
+            Page::Settings => return self.settings(ui),
+            Page::Packets => return self.packets(ui),
+            _ => {}
+        }
+        if self.connected_or_placeholder(ui).is_none() {
+            return;
+        }
+        let tx = &self.worker.tx;
+        match page {
+            Page::Keymap => self.keymap.show(ui, tx),
+            Page::Actuation => self.actuation.show(ui, tx),
+            Page::Calibration => self.calibration.show(ui, tx),
+            Page::KeyTest => self.key_test.show(ui, tx),
+            Page::Socd => self.socd.show(ui, tx),
+            Page::Advanced => self.advanced.show(ui, tx),
+            Page::Macros => self.macros.show(ui, tx),
+            Page::Overview | Page::Lighting | Page::Settings | Page::Packets => {}
         }
     }
 
@@ -496,104 +525,73 @@ impl FizzApp {
             manufacturer: String::new(),
             path: String::new(),
         });
-        let unknown = || "Unknown".to_owned();
-
-        section_heading(ui, "Device");
-        graphite::card(ui, |ui| {
-            let product = snap.product.as_ref();
-            let name = if ident.product_name.is_empty() {
-                unknown()
-            } else {
-                ident.product_name.clone()
-            };
-            graphite::setting_row(ui, "Name", None, |ui| {
-                ui.label(graphite::value_text(ui, name, false));
-            });
-            graphite::divider(ui);
-            let firmware = product.and_then(|p| p.firmware()).unwrap_or_else(unknown);
-            let built = product.and_then(|p| p.build_date.clone());
-            graphite::setting_row(ui, "Firmware", built.as_deref(), |ui| {
-                ui.label(graphite::value_text(ui, firmware, false));
-            });
-            graphite::divider(ui);
-            let code = product
-                .and_then(|p| p.product())
-                .map(str::to_owned)
-                .unwrap_or_else(unknown);
-            graphite::setting_row(ui, "Product code", None, |ui| {
-                ui.label(graphite::value_text(ui, code, true));
-            });
-            graphite::divider(ui);
-            let serial = snap.serial.clone().unwrap_or_else(unknown);
-            graphite::setting_row(ui, "Serial number", None, |ui| {
-                ui.label(graphite::value_text(ui, serial, true));
-            });
-            graphite::divider(ui);
-            let usb = format!("{:04X}:{:04X}", ident.vendor_id, ident.product_id);
-            let mode = if ident.product_id == PRODUCT_IDS[0] {
-                "Wired USB, keyboard mode"
-            } else {
-                "Wired USB, gamepad mode"
-            };
-            graphite::setting_row(ui, "Connection", Some(mode), |ui| {
-                ui.label(graphite::value_text(ui, usb, true));
-            });
-        });
-
-        ui.add_space(space::S6);
-        section_heading(ui, "Performance");
-        graphite::card(ui, |ui| {
-            let supported = snap.status.as_ref().is_some_and(|s| s.support.poll_rate);
-            match (snap.poll_rate_hz, supported) {
-                (Some(current), true) => {
-                    let mut choice = self.setting_poll_rate.unwrap_or(current);
-                    graphite::setting_row(
-                        ui,
-                        "Polling rate",
-                        Some("How often the keyboard reports to the PC. Higher is faster but uses a little more CPU."),
-                        |ui| {
-                            if self.setting_poll_rate.is_some() {
-                                ui.add(egui::Spinner::new().size(size::ICON));
-                            }
-                            let options = [(1000, "1 kHz"), (2000, "2 kHz"), (4000, "4 kHz"), (8000, "8 kHz")];
-                            if graphite::segmented(ui, &mut choice, &options)
-                                && self.setting_poll_rate.is_none()
-                            {
-                                self.setting_poll_rate = Some(choice);
-                                let _ = self.worker.tx.send(Request::SetPollRate(choice));
-                            }
-                        },
-                    );
-                }
-                (rate, _) => {
-                    let rate = rate.map(|hz| format!("{hz} Hz")).unwrap_or_else(unknown);
-                    graphite::setting_row(ui, "Polling rate", None, |ui| {
-                        ui.label(graphite::value_text(ui, rate, false));
-                    });
-                }
-            }
-            graphite::divider(ui);
-            let calibrated = snap.status.as_ref().map(|s| s.support.calibrated);
-            graphite::setting_row(ui, "Switch calibration", None, |ui| {
-                match calibrated {
-                    Some(true) => graphite::badge(ui, "Calibrated", Tone::Success),
-                    Some(false) => graphite::badge(ui, "Not calibrated", Tone::Warning),
-                    None => graphite::badge(ui, "Unknown", Tone::Neutral),
-                };
-            });
+        neu::columns(ui, size::OVERVIEW_GAUGE, |ui, side| match side {
+            Side::Left => neu::card(ui, |ui| {
+                ui.set_min_height(size::OVERVIEW_HEIGHT);
+                self.poll_rate(ui, &snap);
+            }),
+            Side::Right => neu::card(ui, |ui| {
+                ui.set_min_height(size::OVERVIEW_HEIGHT);
+                device_details(ui, &snap, &ident);
+            }),
         });
 
         if let Some(status) = &snap.status {
             ui.add_space(space::S6);
-            section_heading(ui, "Supported features");
-            graphite::card(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for feature in status.support.features() {
-                        graphite::badge(ui, feature, Tone::Neutral);
+            neu::card(ui, |ui| {
+                neu::setting_row(ui, "Supported features", None, |ui| {
+                    for feature in status.support.features().into_iter().rev() {
+                        neu::badge(ui, feature, Tone::Neutral);
                     }
                 });
             });
         }
+    }
+
+    /// The polling rate: a gauge, and the choices if the keyboard has them.
+    fn poll_rate(&mut self, ui: &mut Ui, snap: &Snapshot) {
+        let muted = neu::palette(ui).text_muted;
+        let shown = self.setting_poll_rate.or(snap.poll_rate_hz);
+        neu::heading(ui, "Polling rate");
+        ui.add_space(space::S4);
+        ui.vertical_centered(|ui| {
+            let big = match shown {
+                Some(hz) if hz % 1000 == 0 => format!("{}", hz / 1000),
+                Some(hz) => format!("{:.1}", hz as f32 / 1000.0),
+                None => "?".to_owned(),
+            };
+            neu::gauge(
+                ui,
+                size::GAUGE,
+                &Gauge {
+                    value: shown.unwrap_or(0) as f32 / 8000.0,
+                    big: &big,
+                    unit: "kHz",
+                    marker: None,
+                },
+            );
+            ui.add_space(space::S3);
+            let supported = snap.status.as_ref().is_some_and(|s| s.support.poll_rate);
+            if let Some(current) = snap.poll_rate_hz.filter(|_| supported) {
+                let mut choice = self.setting_poll_rate.unwrap_or(current);
+                let options = [(1000, "1 kHz"), (2000, "2 kHz"), (4000, "4 kHz"), (8000, "8 kHz")];
+                let busy = self.setting_poll_rate.is_some();
+                ui.add_enabled_ui(!busy, |ui| {
+                    if neu::segmented(ui, &mut choice, &options) {
+                        self.setting_poll_rate = Some(choice);
+                        let _ = self.worker.tx.send(Request::SetPollRate(choice));
+                    }
+                });
+                ui.add_space(space::S2);
+            }
+            ui.label(
+                neu::text(
+                    "How often the keyboard reports to the PC. Higher is faster but uses a little more CPU.",
+                    Type::Small,
+                )
+                .color(muted),
+            );
+        });
     }
 
     fn lighting(&mut self, ui: &mut Ui) {
@@ -601,9 +599,9 @@ impl FizzApp {
             return;
         };
         let (Some(device_light), Some(mut edit)) = (snap.light, self.light_edit) else {
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::CircleAlert.unicode()),
+                Icon::CircleAlert.unicode(),
                 "Couldn't read the lighting",
                 "The keyboard didn't answer the lighting request. Read it again to retry.",
                 Some("Read again"),
@@ -622,68 +620,66 @@ impl FizzApp {
         if custom_supported && !modes.contains(&p::CUSTOM_LIGHT_MODE) {
             modes.push(p::CUSTOM_LIGHT_MODE);
         }
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let busy = self.applying || self.saving_colours;
         let colours_changed = self.colour_edit.is_some() && self.colour_edit != snap.colours;
 
         ui.horizontal(|ui| {
-            section_heading(ui, "Key lighting");
+            ui.set_min_height(size::CONTROL_SM);
+            neu::heading(ui, "Key lighting");
             if edit != device_light || colours_changed {
-                graphite::badge(ui, "Unsaved changes", Tone::Accent);
+                neu::badge(ui, "Unsaved changes", Tone::Accent);
             }
         });
+        ui.add_space(space::S3);
         let custom = edit.mode == p::CUSTOM_LIGHT_MODE;
         ui.add_enabled_ui(!busy, |ui| {
-            graphite::card(ui, |ui| {
-                graphite::setting_row(ui, "Effect", None, |ui| {
-                    egui::ComboBox::from_id_salt("effect")
-                        .selected_text(p::mode_name(edit.mode))
-                        .show_ui(ui, |ui| {
+            neu::card(ui, |ui| {
+                neu::setting_row(ui, "Effect", None, |ui| {
+                    neu::picker(ui, "effect", p::mode_name(edit.mode), |ui| {
                             for mode in &modes {
                                 ui.selectable_value(&mut edit.mode, *mode, p::mode_name(*mode));
                             }
                         });
                 });
-                graphite::divider(ui);
-                graphite::setting_row(ui, "Brightness", None, |ui| {
-                    ui.add(egui::Slider::new(&mut edit.brightness, 0..=max_brightness));
+                neu::divider(ui);
+                neu::setting_row(ui, "Brightness", None, |ui| {
+                    neu::slider(ui, &mut edit.brightness, 0..=max_brightness, 1.0, 0, "");
                 });
                 if custom {
                     return;
                 }
-                graphite::divider(ui);
-                graphite::setting_row(ui, "Speed", Some("For animated effects."), |ui| {
-                    ui.add(egui::Slider::new(&mut edit.speed, 0..=max_speed));
+                neu::divider(ui);
+                neu::setting_row(ui, "Speed", Some("For animated effects."), |ui| {
+                    neu::slider(ui, &mut edit.speed, 0..=max_speed, 1.0, 0, "");
                 });
-                graphite::divider(ui);
-                graphite::setting_row(
+                neu::divider(ui);
+                neu::setting_row(
                     ui,
                     "Rainbow colours",
                     Some("Cycle through all colours instead of using the colour below."),
                     |ui| {
-                        ui.add(egui::Checkbox::without_text(&mut edit.full_color));
+                        neu::toggle(ui, &mut edit.full_color, "Rainbow colours");
                     },
                 );
-                graphite::divider(ui);
-                graphite::setting_row(ui, "Colour", None, |ui| {
-                    ui.color_edit_button_srgb(&mut edit.foreground);
-                    ui.label(graphite::value_text(ui, hex_color(edit.foreground), true));
+                neu::divider(ui);
+                neu::setting_row(ui, "Colour", None, |ui| {
+                    neu::colour_button(ui, &mut edit.foreground);
+                    ui.label(neu::value_text(ui, hex_color(edit.foreground), true));
                 });
-                graphite::divider(ui);
-                graphite::setting_row(
+                neu::divider(ui);
+                neu::setting_row(
                     ui,
                     "Background colour",
                     Some("Used by effects that light keys over a base colour."),
                     |ui| {
-                        ui.color_edit_button_srgb(&mut edit.background);
-                        ui.label(graphite::value_text(ui, hex_color(edit.background), true));
+                        neu::colour_button(ui, &mut edit.background);
+                        ui.label(neu::value_text(ui, hex_color(edit.background), true));
                     },
                 );
-                graphite::divider(ui);
-                graphite::setting_row(ui, "Direction", Some("For moving effects."), |ui| {
-                    egui::ComboBox::from_id_salt("direction")
-                        .selected_text(p::direction_name(edit.direction))
-                        .show_ui(ui, |ui| {
+                neu::divider(ui);
+                neu::setting_row(ui, "Direction", Some("For moving effects."), |ui| {
+                    neu::picker(ui, "direction", p::direction_name(edit.direction), |ui| {
                             for d in 0..6 {
                                 ui.selectable_value(&mut edit.direction, d, p::direction_name(d));
                             }
@@ -704,10 +700,10 @@ impl FizzApp {
                 let light_changed = edit != device_light;
                 let changed = light_changed || colours_changed;
                 if busy {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    ui.label(graphite::text("Applying", Type::Body).color(p.text_secondary));
+                    neu::spinner(ui);
+                    ui.label(neu::text("Applying", Type::Body).color(p.text_secondary));
                 } else {
-                    if graphite::primary_button(ui, "Apply lighting").clicked() {
+                    if neu::primary_button(ui, "Apply lighting").clicked() {
                         if changed {
                             // Colours first. Writing colours switches the keyboard to the
                             // Custom effect with that effect's own stored brightness, so
@@ -731,9 +727,7 @@ impl FizzApp {
                             ));
                         }
                     }
-                    if ui
-                        .add_enabled(changed, egui::Button::new("Discard changes"))
-                        .clicked()
+                    if neu::button_if(ui, changed, "Discard changes").clicked()
                     {
                         self.light_edit = Some(device_light);
                         self.colour_edit = snap.colours.clone();
@@ -741,7 +735,7 @@ impl FizzApp {
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.label(
-                        graphite::text("Changes are sent when you apply them.", Type::Small)
+                        neu::text("Changes are sent when you apply them.", Type::Small)
                             .color(p.text_muted),
                     );
                 });
@@ -751,36 +745,36 @@ impl FizzApp {
 
     /// The Custom effect's per-key colours: a brush and the keyboard drawing.
     fn key_colours(&mut self, ui: &mut Ui, snap: &Snapshot) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let Some(mut colours) = self.colour_edit.clone() else {
             return;
         };
         let stored = snap.colours.clone();
         section_heading(ui, "Key colours");
-        graphite::card(ui, |ui| {
+        neu::card(ui, |ui| {
             ui.set_width(ui.available_width());
-            graphite::setting_row(
+            neu::setting_row(
                 ui,
                 "Brush",
                 Some("Click a key to paint it. Ctrl-click a key to pick up its colour."),
                 |ui| {
-                    if graphite::ghost_button(ui, "Clear all keys").clicked() {
+                    if neu::ghost_button(ui, "Clear all keys").clicked() {
                         colours.fill([0, 0, 0]);
                     }
-                    if graphite::ghost_button(ui, "Fill all keys").clicked() {
+                    if neu::ghost_button(ui, "Fill all keys").clicked() {
                         for key in fizz::keymap::LAYOUT {
                             colours[key.slot] = self.brush;
                         }
                     }
-                    ui.label(graphite::value_text(ui, hex_color(self.brush), true));
-                    ui.color_edit_button_srgb(&mut self.brush);
+                    ui.label(neu::value_text(ui, hex_color(self.brush), true));
+                    neu::colour_button(ui, &mut self.brush);
                 },
             );
             ui.add_space(space::S3);
             let clicked = keyboard_view(
                 ui,
                 "colours",
-                1.0,
+                f32::INFINITY,
                 |_| false,
                 |key| {
                     let c = colours[key.slot];
@@ -790,7 +784,7 @@ impl FizzApp {
                         main_color: p.text,
                         unsaved: stored.as_ref().is_some_and(|s| s[key.slot] != c),
                         swatch: Some(c),
-                    done: false,
+                        state: KeyState::Rest,
                         tooltip: format!("{}: {}", key.label, hex_color(c)),
                     }
                 },
@@ -804,7 +798,7 @@ impl FizzApp {
             }
             ui.add_space(space::S2);
             ui.label(
-                graphite::text(
+                neu::text(
                     "Black keys are off. The colours are stored on the keyboard and shown by the Custom effect.",
                     Type::Small,
                 )
@@ -815,17 +809,17 @@ impl FizzApp {
     }
 
     fn packets(&mut self, ui: &mut Ui) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         ui.horizontal(|ui| {
             ui.label(
-                graphite::text(
+                neu::text(
                     "Every configuration packet sent to and from the keyboard. Heartbeats are hidden.",
                     Type::Small,
                 )
                 .color(p.text_muted),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if graphite::ghost_button(ui, "Clear log").clicked() {
+                if neu::ghost_button(ui, "Clear log").clicked() {
                     self.log.clear();
                 }
             });
@@ -833,16 +827,16 @@ impl FizzApp {
         ui.add_space(space::S3);
         if self.log.is_empty() {
             ui.add_space(space::S8);
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::Terminal.unicode()),
+                Icon::Terminal.unicode(),
                 "No packets yet",
                 "Packets appear here as the app talks to the keyboard.",
                 None,
             );
             return;
         }
-        graphite::card(ui, |ui| {
+        neu::well(ui, |ui| {
             ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .stick_to_bottom(true)
@@ -852,15 +846,15 @@ impl FizzApp {
                         let secs = entry.at.duration_since(self.started).as_secs_f32();
                         ui.horizontal(|ui| {
                             ui.label(
-                                graphite::text(format!("{secs:>8.3}"), Type::Mono)
+                                neu::text(format!("{secs:>8.3}"), Type::Mono)
                                     .color(p.text_muted),
                             );
                             match entry.dir {
-                                Dir::Out => graphite::badge(ui, "Sent", Tone::Accent),
-                                Dir::In => graphite::badge(ui, "Received", Tone::Neutral),
+                                Dir::Out => neu::badge(ui, "Sent", Tone::Accent),
+                                Dir::In => neu::badge(ui, "Received", Tone::Neutral),
                             };
                             ui.add(
-                                egui::Label::new(graphite::text(
+                                egui::Label::new(neu::text(
                                     trimmed_hex(&entry.packet),
                                     Type::Mono,
                                 ))
@@ -874,10 +868,10 @@ impl FizzApp {
 
     fn settings(&mut self, ui: &mut Ui) {
         section_heading(ui, "Appearance");
-        graphite::card(ui, |ui| {
+        neu::card(ui, |ui| {
             let mut theme = self.theme;
-            graphite::setting_row(ui, "Theme", Some("System follows your OS setting."), |ui| {
-                graphite::segmented(
+            neu::setting_row(ui, "Theme", Some("System follows your OS setting."), |ui| {
+                neu::segmented(
                     ui,
                     &mut theme,
                     &[
@@ -905,9 +899,9 @@ impl FizzApp {
 
         ui.add_space(space::S6);
         section_heading(ui, "About");
-        graphite::card(ui, |ui| {
-            graphite::setting_row(ui, "Version", None, |ui| {
-                ui.label(graphite::value_text(ui, env!("CARGO_PKG_VERSION"), true));
+        neu::card(ui, |ui| {
+            neu::setting_row(ui, "Version", None, |ui| {
+                ui.label(neu::value_text(ui, env!("CARGO_PKG_VERSION"), true));
             });
         });
     }
@@ -930,68 +924,36 @@ impl eframe::App for FizzApp {
         if self.page != Page::KeyTest {
             self.key_test.leave(&self.worker.tx);
         }
-        let dark = ui.visuals().dark_mode;
-
+        let edge = space::S5 as i8;
+        let pad = size::PAGE_PAD as i8;
         egui::Panel::left("sidebar")
             .exact_size(size::SIDEBAR)
             .resizable(false)
-            .frame(graphite::sidebar_frame(dark))
+            .show_separator_line(false)
+            .frame(neu::shell_frame(
+                ui,
+                Margin { left: edge, right: space::S3 as i8, top: edge, bottom: edge + space::S2 as i8 },
+            ))
             .show(ui, |ui| self.sidebar(ui));
         egui::Panel::top("toolbar")
             .exact_size(size::TOOLBAR)
-            .frame(graphite::toolbar_frame(dark))
+            .show_separator_line(false)
+            .frame(neu::shell_frame(ui, Margin::symmetric(pad, 0)))
             .show(ui, |ui| self.toolbar(ui));
         egui::CentralPanel::default()
-            .frame(graphite::page_frame(dark))
+            .frame(neu::shell_frame(ui, Margin::symmetric(pad, 0)))
             .show(ui, |ui| {
                 // `set_max_width` sets the width outright, so cap it ourselves.
                 ui.set_max_width(ui.available_width().min(size::CONTENT_MAX));
                 self.notice(ui);
-                match self.page {
-                    Page::Packets => self.packets(ui),
-                    Page::Keymap => {
-                        if self.connected_or_placeholder(ui).is_some() {
-                            self.keymap.show(ui, &self.worker.tx);
-                        }
-                    }
-                    Page::Actuation => {
-                        if self.connected_or_placeholder(ui).is_some() {
-                            self.actuation.show(ui, &self.worker.tx);
-                        }
-                    }
-                    Page::Calibration => {
-                        if self.connected_or_placeholder(ui).is_some() {
-                            self.calibration.show(ui, &self.worker.tx);
-                        }
-                    }
-                    Page::KeyTest => {
-                        if self.connected_or_placeholder(ui).is_some() {
-                            self.key_test.show(ui, &self.worker.tx);
-                        }
-                    }
-                    page => {
-                        ScrollArea::vertical().id_salt(page.title()).show(ui, |ui| match page {
-                            Page::Overview => self.overview(ui),
-                            Page::Socd => {
-                                if self.connected_or_placeholder(ui).is_some() {
-                                    self.socd.show(ui, &self.worker.tx);
-                                }
-                            }
-                            Page::Advanced => {
-                                if self.connected_or_placeholder(ui).is_some() {
-                                    self.advanced.show(ui, &self.worker.tx);
-                                }
-                            }
-                            Page::Macros => {
-                                if self.connected_or_placeholder(ui).is_some() {
-                                    self.macros.show(ui, &self.worker.tx);
-                                }
-                            }
-                            Page::Lighting => self.lighting(ui),
-                            _ => self.settings(ui),
-                        });
-                    }
+                let page = self.page;
+                if matches!(page, Page::Packets | Page::Keymap) {
+                    // These fill the window and scroll a list of their own.
+                    ui.add_space(space::S4);
+                    self.page_contents(ui, page);
+                    return;
                 }
+                neu::scroll(ui, page.title(), |ui| self.page_contents(ui, page));
             });
     }
 
@@ -1001,8 +963,61 @@ impl eframe::App for FizzApp {
 }
 
 fn section_heading(ui: &mut Ui, title: &str) {
-    ui.label(graphite::text(title, Type::Heading));
-    ui.add_space(space::S2);
+    neu::heading(ui, title);
+    ui.add_space(space::S3);
+}
+
+/// Name, firmware and identifiers of the connected keyboard.
+fn device_details(ui: &mut Ui, snap: &Snapshot, ident: &Ident) {
+    let unknown = || "Unknown".to_owned();
+    let product = snap.product.as_ref();
+    let name = if ident.product_name.is_empty() {
+        "Unknown keyboard".to_owned()
+    } else {
+        ident.product_name.clone()
+    };
+    neu::heading(ui, &name);
+    ui.add_space(space::S3);
+
+    let firmware = product.and_then(|p| p.firmware()).unwrap_or_else(unknown);
+    let built = product
+        .and_then(|p| p.build_date.as_ref())
+        .map(|d| format!("Built {d}"));
+    neu::setting_row(ui, "Firmware", built.as_deref(), |ui| {
+        ui.label(neu::value_text(ui, firmware, true));
+    });
+    neu::divider(ui);
+    let code = product
+        .and_then(|p| p.product())
+        .map(str::to_owned)
+        .unwrap_or_else(unknown);
+    neu::setting_row(ui, "Product code", None, |ui| {
+        ui.label(neu::value_text(ui, code, true));
+    });
+    neu::divider(ui);
+    let serial = snap.serial.clone().unwrap_or_else(unknown);
+    neu::setting_row(ui, "Serial number", None, |ui| {
+        ui.label(neu::value_text(ui, serial, true));
+    });
+    neu::divider(ui);
+    let usb = format!("{:04X}:{:04X}", ident.vendor_id, ident.product_id);
+    let mode = if ident.product_id == PRODUCT_IDS[0] {
+        "Wired USB, keyboard mode"
+    } else {
+        "Wired USB, gamepad mode"
+    };
+    neu::setting_row(ui, "Connection", Some(mode), |ui| {
+        ui.label(neu::value_text(ui, usb, true));
+    });
+    neu::divider(ui);
+    let calibrated = snap.status.as_ref().map(|s| s.support.calibrated);
+    neu::setting_row(ui, "Switch calibration", None, |ui| {
+        match calibrated {
+            Some(true) => neu::badge(ui, "Calibrated", Tone::Success),
+            Some(false) => neu::badge(ui, "Not calibrated", Tone::Warning),
+            None => neu::badge(ui, "Unknown", Tone::Neutral),
+        };
+    });
 }
 
 fn hex_color(rgb: [u8; 3]) -> String {

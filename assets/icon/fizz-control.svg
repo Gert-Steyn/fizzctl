@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Fizz control</title>
+  <!-- A lit key in its tray, with fizz bubbles for a legend. Colours are the
+       tokens in src/neu.rs. Used at 48 px and up; fizz-control-small.svg is the
+       simplified drawing for smaller sizes. Build the PNG and ICO files with
+       tools/make_icon.py. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A3E46"/><stop offset="1" stop-color="#212429"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF" stop-opacity=".32"/>
+      <stop offset=".3" stop-color="#FFF" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#FFF" stop-opacity=".03"/>
+    </linearGradient>
+    <linearGradient id="lip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset=".6" stop-color="#FFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFF" stop-opacity=".16"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DC5CFF"/><stop offset=".5" stop-color="#8B52FF"/>
+      <stop offset="1" stop-color="#2A6BFF"/>
+    </linearGradient>
+    <linearGradient id="skirt" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#A63BD6"/><stop offset=".5" stop-color="#5A2CC4"/>
+      <stop offset="1" stop-color="#1A45BD"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF" stop-opacity=".65"/>
+      <stop offset=".35" stop-color="#FFF" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#FFF" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF"/><stop offset="1" stop-color="#E6DDFF"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="24"/></filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8"/></filter>
+    <filter id="well" x="-10%" y="-10%" width="120%" height="120%">
+      <feComponentTransfer in="SourceAlpha"><feFuncA type="table" tableValues="1 0"/></feComponentTransfer>
+      <feGaussianBlur stdDeviation="12"/>
+      <feOffset dy="12" result="hole"/>
+      <feFlood flood-color="#000" flood-opacity=".7"/>
+      <feComposite in2="hole" operator="in"/>
+      <feComposite in2="SourceAlpha" operator="in" result="shade"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="shade"/></feMerge>
+    </filter>
+    <clipPath id="tray"><rect x="68" y="68" width="376" height="376" rx="90"/></clipPath>
+  </defs>
+
+  <!-- Raised charcoal tile -->
+  <rect x="16" y="16" width="480" height="480" rx="120" fill="url(#tile)"/>
+  <rect x="18.5" y="18.5" width="475" height="475" rx="117.5" fill="none" stroke="url(#edge)" stroke-width="5"/>
+
+  <!-- Inset tray, lit by the key -->
+  <rect x="66" y="66" width="380" height="380" rx="92" fill="none" stroke="url(#lip)" stroke-width="5"/>
+  <rect x="68" y="68" width="376" height="376" rx="90" fill="#1E2024" filter="url(#well)"/>
+  <g clip-path="url(#tray)">
+    <rect x="104" y="136" width="304" height="300" rx="76" fill="url(#accent)" opacity=".8" filter="url(#glow)"/>
+  </g>
+
+  <!-- Keycap: skirt, then the top face -->
+  <rect x="104" y="100" width="304" height="312" rx="74" fill="url(#skirt)"/>
+  <rect x="126" y="102" width="260" height="256" rx="62" fill="url(#accent)"/>
+  <rect x="128.5" y="104.5" width="255" height="251" rx="59.5" fill="none" stroke="url(#gloss)" stroke-width="5"/>
+
+  <!-- Bubbles -->
+  <g fill="#2B1170" opacity=".45" filter="url(#soft)">
+    <circle cx="222" cy="282" r="47"/><circle cx="304" cy="223" r="30"/><circle cx="247" cy="170" r="18"/>
+  </g>
+  <g fill="url(#bubble)">
+    <circle cx="222" cy="272" r="47"/><circle cx="304" cy="213" r="30"/><circle cx="247" cy="160" r="18"/>
+  </g>
+</svg>

@@ -2,7 +2,7 @@
 
 A local, offline replacement for the IllumiPC web configurator, for the
 **Redragon Fizz Magnetic Plus** (wired, USB `2E3C:C365`). Written in Rust with
-egui, styled with the Graphite design system. Works on Windows; Linux support
+egui, in a dark neumorphic style (with a light variant). Works on Windows; Linux support
 is built in through `hidapi` (see below).
 
 ## Run
@@ -110,7 +110,7 @@ only key lighting is shown.
 - `src/profile.rs` and `src/backup.rs`: the settings file format (read, validate, apply) and the Settings page section for it
 - `src/recorder.rs` and `src/capture.rs`: macro recording (event-to-step logic, and egui keys to HID codes)
 - `src/keymap.rs`: the key catalogue (English names) and this keyboard's 61-key layout
-- `src/app.rs`: the window; `src/keymap_page.rs`: the key mapping page; `src/graphite.rs`: the shared theme module
+- `src/app.rs`: the window; `src/keymap_page.rs`: the key mapping page; `src/neu.rs`: the design system; `src/demo.rs`: a simulated keyboard
 - `PROTOCOL.md`: the reverse-engineered protocol
 - `tools/`: decoders for the vendor's web app and config files, and a window screenshot script
 - `CLAUDE.md`: project notes, rules and roadmap
@@ -128,13 +128,41 @@ we know which it does.
 Install the udev rule once so you don't need root:
 
 ```sh
-sudo cp linux/99-fizz.rules /etc/udev/rules.d/
+sudo cp linux/70-fizz.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+To add the app to your application menu, with its icon (for your user only):
+
+```sh
+cargo build --release          # skip this in a downloaded release
+linux/install-desktop.sh
+```
+
+Wayland desktops only show the icon on the window and taskbar after this step.
+
+To pack the app into a single file that runs without installing:
+
+```sh
+tools/make_appimage.sh        # writes dist/Fizz_control-x86_64.AppImage
+```
+
+It downloads the AppImage packer once. The result runs on the distribution it
+was built on or newer ones. Give its path to `linux/install-desktop.sh` to add
+it to the menu.
+
+## Try it without a keyboard
+
+`FIZZ_DEMO=1` starts the app with a simulated keyboard. It never opens a USB
+device; saves are only echoed back.
+
+```sh
+FIZZ_DEMO=1 cargo run --release
 ```
 
 ## Developer overrides
 
-`FIZZ_PAGE` (`keys`, `actuation`, `calibration`, `socd`, `macros`, `lighting`, `packets`, `settings`),
+`FIZZ_PAGE` (`keys`, `actuation`, `calibration`, `keytest`, `socd`, `advanced`, `macros`, `lighting`, `packets`, `settings`),
 `FIZZ_RECORD=1` (start recording into macro 1) picks the start page,
 `FIZZ_THEME` (`dark`, `light`) forces a theme without saving it, and on the
 key mapping and actuation pages `FIZZ_KEY` (a slot number, e.g. `66` for Caps)

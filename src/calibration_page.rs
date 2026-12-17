@@ -10,13 +10,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
 use egui::{Align, Layout, Ui};
-use lucide_icons::Icon;
 
 use fizz::keymap::LAYOUT;
 use fizz::protocol::CalibrationEvent;
 
-use crate::graphite::{self, Tone, Type, size, space};
-use crate::keyboard_view::{KeyFace, capture_keys, keyboard_view};
+use crate::neu::{self, Gauge, Side, Tone, Type, size, space};
+use crate::keyboard_view::{KeyFace, KeyState, capture_keys, keyboard_view};
 use crate::worker::Request;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,126 +135,35 @@ impl CalibrationPage {
         if self.is_active() {
             capture_keys(ui, "calibration");
         }
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let total = LAYOUT.len();
 
-        graphite::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(graphite::text("Calibrate the switches", Type::Heading));
-            ui.add_space(space::S2);
-            ui.label(
-                graphite::text(
-                    "Calibration teaches the keyboard how far each magnetic switch travels. Do it after changing switches, or if keys seem to actuate too early or too late.",
-                    Type::Body,
-                )
-                .color(p.text_secondary),
-            );
-            ui.add_space(space::S3);
-            for (n, step) in [
-                "Choose Start calibration.",
-                "Press each key all the way down and hold it there, wiggling it slightly, until it turns green on the drawing below.",
-                "Release it, and repeat each key 2 or 3 times. Don't press harder than you need to.",
-                "When every key is green, choose Stop calibration.",
-            ]
-            .iter()
-            .enumerate()
-            {
-                ui.label(
-                    graphite::text(format!("{}.  {step}", n + 1), Type::Body).color(p.text_secondary),
-                );
-            }
-            ui.add_space(space::S3);
-            ui.label(
-                graphite::text(
-                    "The keyboard's calibration can't be read or backed up. If a run goes wrong, calibrate again.",
-                    Type::Small,
-                )
-                .color(p.text_muted),
-            );
-        });
-        ui.add_space(space::S4);
-
-        match self.state {
-            State::Running => graphite::banner(
-                ui,
-                Tone::Accent,
-                Icon::Circle.unicode(),
-                "Calibrating. Press each key all the way down and hold it until it turns green.",
-            ),
-            State::Finished => graphite::banner(
-                ui,
-                Tone::Success,
-                Icon::CircleCheck.unicode(),
-                "The keyboard says calibration is complete. Choose Finish calibration when you're done.",
-            ),
-            State::Failed(code) => graphite::banner(
-                ui,
-                Tone::Danger,
-                Icon::CircleAlert.unicode(),
-                &format!("Calibration failed (status {code}). Choose Start calibration to try again."),
-            ),
-            State::Idle => {}
-        }
-        if self.state != State::Idle {
-            ui.add_space(space::S3);
-        }
-
-        let state = self.state;
-        let busy = self.pending;
-        let (label, can) = match state {
-            State::Running => ("Stop calibration", true),
-            State::Finished => ("Finish calibration", true),
-            State::Idle | State::Failed(_) => ("Start calibration", true),
-        };
-        ui.horizontal(|ui| {
-            let (tone, text) = match state {
-                State::Idle => (Tone::Neutral, "Not started"),
-                State::Running => (Tone::Accent, "Calibrating"),
-                State::Finished => (Tone::Success, "Complete"),
-                State::Failed(_) => (Tone::Danger, "Failed"),
-            };
-            graphite::badge(ui, text, tone);
-            if state != State::Idle {
-                graphite::badge(ui, &format!("{} of {total} keys", self.known_done()), Tone::Neutral);
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if busy {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    return;
+        neu::card(ui, |ui| {
+            neu::columns(ui, size::GAUGE, |ui, side| match side {
+                Side::Left => {
+                    let n = self.known_done();
+                    neu::gauge(
+                        ui,
+                        size::GAUGE,
+                        &Gauge {
+                            value: n as f32 / total as f32,
+                            big: &n.to_string(),
+                            unit: &format!("of {total} keys"),
+                            marker: None,
+                        },
+                    );
                 }
-                ui.add_enabled_ui(can, |ui| {
-                    if graphite::primary_button(ui, label).clicked() {
-                        match state {
-                            State::Running | State::Finished => {
-                                self.pending = true;
-                                self.send(tx, Request::StopCalibration);
-                                if self.demo {
-                                    self.pending = false;
-                                    self.state = State::Idle;
-                                    self.done.clear();
-                                }
-                            }
-                            State::Idle | State::Failed(_) => self.confirm = true,
-                        }
-                    }
-                });
+                Side::Right => self.details(ui, tx),
             });
         });
-        if let Some(path) = &self.log_path
-            && self.is_active()
-        {
-            ui.add_space(space::S2);
-            ui.label(
-                graphite::text(format!("Session log: {}", path.display()), Type::Small).color(p.text_muted),
-            );
-        }
-        ui.add_space(space::S4);
+        ui.add_space(space::S6);
 
         let done = &self.done;
+        let height = neu::viewport_height(ui) * 0.5;
         keyboard_view(
             ui,
             "calibration",
-            0.6,
+            height,
             |_| false,
             |key| {
                 let is_done = done.contains(&key.slot);
@@ -265,7 +173,7 @@ impl CalibrationPage {
                     main_color: if is_done { p.success } else { p.text },
                     unsaved: false,
                     swatch: None,
-                    done: is_done,
+                    state: if is_done { KeyState::Done } else { KeyState::Rest },
                     tooltip: format!(
                         "{}: {}",
                         key.label,
@@ -278,40 +186,105 @@ impl CalibrationPage {
         self.dialog(ui, tx);
     }
 
+    /// Where the run stands, what to do next, and the one button for it.
+    fn details(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
+        let p = neu::palette(ui);
+        let state = self.state;
+        ui.set_min_height(size::GAUGE);
+
+        ui.horizontal(|ui| {
+            let (tone, text) = match state {
+                State::Idle => (Tone::Neutral, "Not started"),
+                State::Running => (Tone::Accent, "Calibrating"),
+                State::Finished => (Tone::Success, "Complete"),
+                State::Failed(_) => (Tone::Danger, "Failed"),
+            };
+            neu::badge(ui, text, tone);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.pending {
+                    neu::spinner(ui);
+                    return;
+                }
+                let label = match state {
+                    State::Running => "Stop calibration",
+                    State::Finished => "Finish calibration",
+                    State::Idle | State::Failed(_) => "Start calibration",
+                };
+                if neu::primary_button(ui, label).clicked() {
+                    match state {
+                        State::Running | State::Finished => {
+                            self.pending = true;
+                            self.send(tx, Request::StopCalibration);
+                            if self.demo {
+                                self.pending = false;
+                                self.state = State::Idle;
+                                self.done.clear();
+                            }
+                        }
+                        State::Idle | State::Failed(_) => self.confirm = true,
+                    }
+                }
+            });
+        });
+        ui.add_space(space::S3);
+
+        let (title, body) = match state {
+            State::Idle => (
+                "Calibrate the switches",
+                "This teaches the keyboard how far each magnetic switch travels. Do it after changing switches, or if keys seem to actuate too early or too late.".to_owned(),
+            ),
+            State::Running => (
+                "Press every key",
+                "The dial counts the keys the keyboard has reported as done.".to_owned(),
+            ),
+            State::Finished => (
+                "Every key is done",
+                "The keyboard says calibration is complete. Choose Finish calibration when you're done.".to_owned(),
+            ),
+            State::Failed(code) => (
+                "Calibration failed",
+                format!("The keyboard reported status {code}. Choose Start calibration to try again."),
+            ),
+        };
+        ui.label(neu::text(title, Type::Title).color(p.text));
+        ui.label(neu::text(body, Type::Body).color(p.text_secondary));
+        ui.add_space(space::S2);
+        for (n, step) in [
+            "Press each key all the way down and hold it there, wiggling it slightly, until it turns green on the drawing.",
+            "Release it, and repeat each key 2 or 3 times. Don't press harder than you need to.",
+            "When every key is green, choose Stop calibration.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            ui.label(
+                neu::text(format!("{}.  {step}", n + 1), Type::Small).color(p.text_secondary),
+            );
+        }
+        ui.add_space(space::S2);
+        let note = match &self.log_path {
+            Some(path) if self.is_active() => format!("Session log: {}", path.display()),
+            _ => "Calibration can't be read or backed up. If a run goes wrong, calibrate again.".to_owned(),
+        };
+        ui.label(neu::text(note, Type::Small).color(p.text_muted));
+    }
+
     /// The "Start calibration?" confirmation.
     fn dialog(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
         if !self.confirm {
             return;
         }
-        let p = graphite::palette(ui);
-        let mut start = false;
-        let mut cancel = false;
+        let p = neu::palette(ui);
         let id = ui.make_persistent_id("start-calibration-dialog");
-        let response = egui::Modal::new(id).show(ui.ctx(), |ui| {
-            ui.set_width(size::DIALOG);
-            ui.label(graphite::text("Start calibration?", Type::Title));
-            ui.add_space(space::S3);
-            ui.label(
-                graphite::text(
+        let (start, cancel) =
+            neu::confirm_dialog(ui, id, "Start calibration?", "Start calibration", |ui| {
+                for line in [
                     "The keyboard will learn each switch's travel from what you do next, so you'll need to press every key all the way down.",
-                    Type::Body,
-                )
-                .color(p.text_secondary),
-            );
-            ui.add_space(space::S2);
-            ui.label(
-                graphite::text(
                     "The current calibration can't be backed up. Stopping part way keeps whatever the keyboard has already learned.",
-                    Type::Body,
-                )
-                .color(p.text_secondary),
-            );
-            ui.add_space(space::S6);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                start = graphite::primary_button(ui, "Start calibration").clicked();
-                cancel = graphite::ghost_button(ui, "Cancel").clicked();
+                ] {
+                    ui.label(neu::text(line, Type::Body).color(p.text_secondary));
+                }
             });
-        });
         if start {
             self.confirm = false;
             self.pending = true;
@@ -320,7 +293,7 @@ impl CalibrationPage {
             } else {
                 self.send(tx, Request::StartCalibration);
             }
-        } else if cancel || response.should_close() {
+        } else if cancel {
             self.confirm = false;
         }
     }

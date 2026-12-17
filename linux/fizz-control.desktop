@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Fizz control
+Comment=Configure the Redragon Fizz Magnetic Plus keyboard
+Exec=fizz-control
+Icon=fizz-control
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;redragon;rgb;macro;actuation;
+StartupWMClass=fizz-control

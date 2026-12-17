@@ -12,7 +12,7 @@ use lucide_icons::Icon;
 use fizz::keymap::{self, CATALOGUE, LAYOUT};
 use fizz::protocol::{self, ADVANCED_SLOTS, AdvancedKey, KeyAction};
 
-use crate::graphite::{self, Tone, Type, size, space};
+use crate::neu::{self, Tone, Type, space};
 use crate::worker::{Request, Snapshot};
 
 /// Hold time range of the vendor app's slider (raw byte, steps of 10).
@@ -64,10 +64,7 @@ fn action_name(a: KeyAction) -> String {
 }
 
 fn action_picker(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, action: &mut KeyAction) {
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(action_name(*action))
-        .height(size::DIALOG)
-        .show_ui(ui, |ui| {
+    neu::picker(ui, id, action_name(*action), |ui| {
             ui.selectable_value(action, KeyAction::default(), "Not set");
             for def in CATALOGUE.iter().filter(|d| d.action.kind == keymap::kind::KEY) {
                 ui.selectable_value(action, def.action, def.name);
@@ -121,9 +118,9 @@ impl AdvancedPage {
 
     pub fn show(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
         let (Some(mut slots), Some(mut keys)) = (self.edit.clone(), self.edit_keys.clone()) else {
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::CircleAlert.unicode()),
+                Icon::CircleAlert.unicode(),
                 "Couldn't read the advanced keys",
                 "The keyboard didn't answer the advanced-key requests. Read it again to retry.",
                 Some("Read again"),
@@ -131,27 +128,28 @@ impl AdvancedPage {
             .then(|| tx.send(Request::Refresh));
             return;
         };
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let changed = self.is_changed();
 
         ui.horizontal(|ui| {
-            ui.label(graphite::text("Advanced keys", Type::Heading));
+            ui.label(neu::text("Advanced keys", Type::Heading));
             let used = LAYOUT.iter().filter(|k| Self::slot_of(&keys, k.slot).is_some()).count();
-            graphite::badge(ui, &format!("{used} keys"), Tone::Neutral);
+            let noun = if used == 1 { "key" } else { "keys" };
+            neu::badge(ui, &format!("{used} {noun}"), Tone::Neutral);
             if changed {
-                graphite::badge(ui, "Unsaved changes", Tone::Accent);
+                neu::badge(ui, "Unsaved changes", Tone::Accent);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.saving {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    ui.label(graphite::text("Saving", Type::Body).color(p.text_secondary));
+                    neu::spinner(ui);
+                    ui.label(neu::text("Saving", Type::Body).color(p.text_secondary));
                     return;
                 }
-                if graphite::primary_button(ui, "Save advanced keys").clicked() && changed {
+                if neu::primary_button(ui, "Save advanced keys").clicked() && changed {
                     self.saving = true;
                     let _ = tx.send(Request::SaveAdvanced { slots: slots.clone(), keymap: keys.clone() });
                 }
-                if ui.add_enabled(changed, egui::Button::new("Discard changes")).clicked() {
+                if neu::button_if(ui, changed, "Discard changes").clicked() {
                     self.edit = self.stored.clone();
                     self.edit_keys = self.stored_keys.clone();
                     if let (Some(s), Some(k)) = (self.edit.clone(), self.edit_keys.clone()) {
@@ -163,7 +161,7 @@ impl AdvancedPage {
         });
         ui.add_space(space::S2);
         ui.label(
-            graphite::text(
+            neu::text(
                 "Give a key a second job. Tap / hold sends one key when tapped and another when held. Toggle turns a key on or off with a tap, like a latching switch. Dynamic keystroke slots made in the vendor app are kept, but can't be edited here yet.",
                 Type::Body,
             )
@@ -172,52 +170,52 @@ impl AdvancedPage {
         ui.add_space(space::S4);
 
         ui.add_enabled_ui(!self.saving, |ui| {
-            graphite::card(ui, |ui| {
+            neu::card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let mut remove: Option<usize> = None;
                 let mut first = true;
                 for key in LAYOUT {
                     let Some(slot) = Self::slot_of(&keys, key.slot) else { continue };
                     if !first {
-                        graphite::divider(ui);
+                        neu::divider(ui);
                     }
                     first = false;
                     let entry = slots[slot].as_mut();
                     match entry {
                         Some(AdvancedKey::Mt { hold, tap, duration }) => {
-                            graphite::setting_row(
+                            neu::setting_row(
                                 ui,
                                 &format!("{}: tap / hold", key.label),
                                 Some("Tap sends the first key; holding sends the second."),
                                 |ui| {
-                                    if graphite::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
+                                    if neu::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
                                         remove = Some(key.slot);
                                     }
+                                    action_picker(ui, ("mt-hold", key.slot), hold);
+                                    ui.label(neu::text("hold", Type::Small).color(p.text_muted));
+                                    action_picker(ui, ("mt-tap", key.slot), tap);
+                                    ui.label(neu::text("tap", Type::Small).color(p.text_muted));
+                                },
+                            );
+                            neu::setting_row(
+                                ui,
+                                "Hold time",
+                                Some("How long to hold the key before the second one is sent."),
+                                |ui| {
                                     let mut ms = (*duration).clamp(HOLD_MIN, HOLD_MAX);
-                                    if ui
-                                        .add(
-                                            egui::Slider::new(&mut ms, HOLD_MIN..=HOLD_MAX)
-                                                .step_by(10.0)
-                                                .suffix(" ms"),
-                                        )
-                                        .changed()
-                                    {
+                                    if neu::slider(ui, &mut ms, HOLD_MIN..=HOLD_MAX, 10.0, 0, " ms").changed() {
                                         *duration = ms;
                                     }
-                                    action_picker(ui, ("mt-hold", key.slot), hold);
-                                    ui.label(graphite::text("hold", Type::Small).color(p.text_muted));
-                                    action_picker(ui, ("mt-tap", key.slot), tap);
-                                    ui.label(graphite::text("tap", Type::Small).color(p.text_muted));
                                 },
                             );
                         }
                         Some(AdvancedKey::Tgl { key: target }) => {
-                            graphite::setting_row(
+                            neu::setting_row(
                                 ui,
                                 &format!("{}: toggle", key.label),
                                 Some("Tap to switch the key on or off. Hold to use it normally."),
                                 |ui| {
-                                    if graphite::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
+                                    if neu::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
                                         remove = Some(key.slot);
                                     }
                                     action_picker(ui, ("tgl", key.slot), target);
@@ -229,24 +227,24 @@ impl AdvancedPage {
                                 AdvancedKey::Dks { .. } => "dynamic keystroke",
                                 _ => "other advanced key",
                             };
-                            graphite::setting_row(
+                            neu::setting_row(
                                 ui,
                                 &format!("{}: {what}", key.label),
                                 Some("Made in the vendor app. It's kept as it is; remove it to start over."),
                                 |ui| {
-                                    if graphite::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
+                                    if neu::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
                                         remove = Some(key.slot);
                                     }
                                 },
                             );
                         }
                         None => {
-                            graphite::setting_row(
+                            neu::setting_row(
                                 ui,
                                 &format!("{}: empty advanced slot", key.label),
                                 Some("The key points at a slot with nothing in it."),
                                 |ui| {
-                                    if graphite::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
+                                    if neu::icon_button(ui, Icon::Trash2.unicode(), "Remove").clicked() {
                                         remove = Some(key.slot);
                                     }
                                 },
@@ -265,14 +263,14 @@ impl AdvancedPage {
                 }
                 if first {
                     ui.label(
-                        graphite::text("No advanced keys yet. Add one below.", Type::Body)
+                        neu::text("No advanced keys yet. Add one below.", Type::Body)
                             .color(p.text_secondary),
                     );
                 }
 
-                graphite::divider(ui);
+                neu::divider(ui);
                 ui.add_space(space::S3);
-                ui.label(graphite::text("Add an advanced key", Type::Label));
+                ui.label(neu::text("Add an advanced key", Type::Label));
                 ui.add_space(space::S2);
                 let free = slots.iter().position(Option::is_none);
                 let taken = Self::slot_of(&keys, self.new_slot).is_some();
@@ -284,23 +282,17 @@ impl AdvancedPage {
                     None
                 };
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("adv-new-key")
-                        .selected_text(key_label(self.new_slot))
-                        .show_ui(ui, |ui| {
+                    neu::picker(ui, "adv-new-key", key_label(self.new_slot), |ui| {
                             for key in LAYOUT {
                                 ui.selectable_value(&mut self.new_slot, key.slot, key.label);
                             }
                         });
-                    egui::ComboBox::from_id_salt("adv-new-kind")
-                        .selected_text(self.new_kind.name())
-                        .show_ui(ui, |ui| {
+                    neu::picker(ui, "adv-new-kind", self.new_kind.name(), |ui| {
                             for kind in [NewKind::TapHold, NewKind::Toggle] {
                                 ui.selectable_value(&mut self.new_kind, kind, kind.name());
                             }
                         });
-                    if ui
-                        .add_enabled(problem.is_none(), egui::Button::new("Add key"))
-                        .clicked()
+                    if neu::button_if(ui, problem.is_none(), "Add key").clicked()
                         && let Some(free) = free
                     {
                         // Start from what the key does now, so nothing is lost.
@@ -317,7 +309,7 @@ impl AdvancedPage {
                     }
                 });
                 if let Some(problem) = problem {
-                    graphite::field_hint(ui, problem, false);
+                    neu::field_hint(ui, problem, false);
                 }
             });
         });

@@ -10,7 +10,7 @@ moves. `PROTOCOL.md` is the full protocol reference; this file holds context, ru
 - **Wired only** (USB). No battery, no wireless or tri-mode: don't build UI for those.
 - VID `2E3C`, PID `C365` (normal mode). `C366`/`C367` are gamepad modes, `C368` also listed.
 - Config channel: interface `MI_02`, usage page `0xFF1B`, usage `0x91`. Windows opens it with no
-  driver; Linux needs `linux/99-fizz.rules`.
+  driver; Linux needs `linux/70-fizz.rules` (must sort before `73-seat-late.rules`: as `99-` its `uaccess` tag came too late).
 - Product code `7153USHEXYXACPARGB`, firmware `3.17.01` (built Oct 22 2025), US 60% layout, 61 keys.
 - Supports: per-key RGB, polling rate (currently 8000 Hz), key calibration (calibrated). Its status
   does **not** set the RS/RKRT/DKS/dead-band/music flags, but actuation and rapid trigger via
@@ -48,19 +48,22 @@ cargo run --bin fizz-probe -- --macro-write-all-test  # all slots empty & unboun
 cargo run --bin fizz-probe -- --dump-macro <slot>     # read-only raw bytes of one slot
 cargo run --bin fizz-probe -- --travel-test 3 --key 22 --allow-blocked  # live travel test on one key; only for agreed experiments
 cargo test                                   # unit tests (protocol + keymap)
-cargo clippy --all-targets                   # 1 expected warning, in src/graphite.rs (see below)
+cargo clippy --all-targets                   # no warnings expected
 ```
 
-Dev-only env vars for screenshots (not persisted): `FIZZ_EFFECT=custom` (preview the Custom
+Dev-only env vars for screenshots (not persisted): `FIZZ_DEMO=1` (simulated keyboard, `src/demo.rs`:
+never opens a USB device, echoes saves back; use it for all UI work), `FIZZ_EFFECT=custom` (preview the Custom
 effect on the Lighting page), `FIZZ_CAL_DEMO=1` (calibration page shows a simulated run and sends nothing),
 `FIZZ_MACRO_DEMO=1` (unsaved sample in macro slot 1), `FIZZ_RECORD=1` (start recording into
 macro slot 1; used by `tools/record_test.ps1`),
-`FIZZ_PAGE=keys|actuation|calibration|socd|macros|lighting|packets|settings`,
+`FIZZ_PAGE=keys|actuation|calibration|keytest|socd|advanced|macros|lighting|packets|settings`,
 `FIZZ_THEME=dark|light`, `FIZZ_KEY=<slot>` (e.g. 66 = Caps, 22 = Esc; key mapping and actuation),
 `FIZZ_LAYER=fn`.
 
 Screenshot the running app: `powershell -File tools/screenshot.ps1 -Title "Fizz control" -Out x.png`.
-Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture, `Stop-Process`.
+On Linux (KDE): `tools/screenshot.sh out.png FIZZ_DEMO=1 FIZZ_PAGE=keys` runs the app in a hidden KWin
+session, so nothing opens on the desktop.
+On Windows, launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture, `Stop-Process`.
 
 ## Code layout
 
@@ -80,14 +83,20 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
 | `src/backup.rs` | Settings page "Backup and restore": save to file, list saved files, Restore with a confirmation dialog (warns on a different keyboard model). Files in the app data folder `profiles` (Windows: `%APPDATA%\Fizz control\data\profiles`). |
 | `src/recorder.rs` | Macro recorder core (egui-free, in the library): key-down/up events with timestamps become steps; keeps the macro valid (every press released, 40-step cap, releases owed reserved). `is_balanced` lives here. |
 | `src/capture.rs` | egui events to HID events for the recorder: `hid_code(egui::Key)`, `key_events` (reads `physical_key`, drops auto-repeat, turns `Copy`/`Cut`/`Paste` events back into C/X/V). |
-| `src/keyboard_view.rs` | Shared clickable keyboard drawing (`KeyFace` per key incl. `swatch`/`done`, Ctrl/Shift-click to extend) and `capture_keys` (keep focus + lock Tab/arrows/Esc so key presses don't operate the UI; used by macro recording and calibration). |
-| `src/graphite.rs` | Copy of the Graphite egui theme module plus local additions (see Design). |
+| `src/keyboard_view.rs` | Shared clickable keyboard drawing (raised keycaps in an inset tray; `KeyFace` per key incl. `swatch` and `state` rest/pressed/done, Ctrl/Shift-click to extend) and `capture_keys` (keep focus + lock Tab/arrows/Esc so key presses don't operate the UI; used by macro recording and calibration). |
+| `src/neu.rs` | The design system: dark neumorphic tokens, surfaces (`raised`, `inset`, `lit`), and every control the screens use (see Design). |
+| `src/demo.rs` | Simulated keyboard for `FIZZ_DEMO=1`: a made-up snapshot, and saves echoed back. |
 | `src/bin/fizz-probe.rs` | CLI diagnostics and the key-map write-back test. |
 | `tools/decode_app.py` | Decrypt + de-obfuscate the vendor `app.js` statically. |
 | `tools/decode_config.py` | Decode vendor `config/*.json` (`WMX1:` format). |
 | `tools/decode_i18n.py` | Extract the app's built-in (Chinese) UI strings (`witmod-i18n-0x7f`). |
-| `tools/screenshot.ps1` | Capture a window to PNG. |
+| `tools/screenshot.ps1`, `tools/screenshot.sh` | Capture the app to PNG (Windows: the open window; Linux/KDE: hidden session). |
 | `tools/record_test.ps1`, `tools/click.ps1` | UI tests with real input: type into the app (SendKeys) / click and scroll it, both only while it is the foreground window; screenshots after. |
+| `assets/icon/` | App icon drawings: `fizz-control.svg` (48 px and up), `fizz-control-small.svg` (below, and the window icon); generated `fizz-control.ico`, `window.png`. |
+| `tools/make_icon.py` | Rebuilds the `.ico`, `window.png` and `linux/icons/*.png` from the two drawings (needs rsvg-convert, Pillow). |
+| `tools/make_appimage.sh` | Linux: packs the release build into `dist/Fizz_control-x86_64.AppImage` (git-ignored). Downloads the pinned, checksummed packer and runtime once. Uses the build PC's glibc, so a build from Gert's PC only suits recent distros. |
+| `build.rs` | Puts the icon and name into the Windows `fizz-control.exe` (`winresource`); does nothing on other systems. |
+| `linux/` | udev rule, menu entry, menu icons, `install-desktop.sh` (per-user menu entry + icon). |
 | `backups/` | Key-map backups from `--rewrite-keymap` (git-ignored). |
 
 ## Rules
@@ -106,18 +115,32 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
   from a partial read (`parse_keymap` returns `None` on missing pages for this reason).
 - Close the GUI before running the probe: both open the same HID interface.
 
-### Design (Graphite, via the `unified-ui` skill)
-- Use the `unified-ui` skill for any UI work. Tokens only: no hex colours, font sizes, radii or
-  spacing literals in screen code (`app.rs`, `keymap_page.rs`). Check with
-  `grep -nE 'Color32::from|from_rgb|add_space\([0-9]|\.size\([0-9]|CornerRadius::same|Margin::' src/app.rs src/keymap_page.rs`.
-- One primary (accent) button per view. Sentence case, verb-first buttons. Lucide icons only.
+### Design (dark neumorphic, via the `dark-neumorphic-ui` skill)
+- Gert asked for this look on 2026-12-17; it replaced Graphite (`unified-ui` skill, `src/graphite.rs`).
+  The skill has no egui kit, so `src/neu.rs` ports its tokens at desktop density.
+- **One material:** cards, buttons and wells are the window's own colour. Depth is only shadow. Things you
+  press or that hold content are `raised`; things that contain or track something are `inset`. Never add
+  borders or differently coloured cards.
+- **The gradient means something:** the primary button, the active choice, switches that are on, live
+  data. Not decoration, and not on every row of a list. Status (green/amber/red) is a small light or ring.
+- Screens use only `neu::` components and tokens: no hex colours, font sizes, radii or spacing literals.
+  Use `neu::button`, `toggle`, `slider`, `picker`, `number`, `search`, `chip`, not `ui.button`, `Checkbox`,
+  `Slider`, `ComboBox`, which would look flat. New reusable components go in `src/neu.rs`. Check with
+  `grep -nE 'Color32::from|from_rgb|add_space\([0-9]|egui::(Button|Slider|Checkbox|ComboBox)' src/app.rs src/*_page.rs src/backup.rs`.
+- One primary button per view. Write labels in sentence case, verb first; `neu` uppercases buttons and
+  captions when drawing, and screen readers still get the original text. Lucide icons only.
+- The light theme is our own addition (the style is dark only): same shapes, light tokens. Fresh
+  installs start in Dark; a saved choice is kept.
+- Fonts: **Montserrat** (Regular, Medium, SemiBold, Bold; Bold only for `Type::Display`) and JetBrains Mono,
+  static TTFs in `assets/fonts`, loaded in `src/main.rs`. Montserrat is from the official repo's tag `v7.222`
+  (SIL OFL, licence next to the files). It replaced Inter on 2026-12-17 and is wider, so check 940x620.
+- App icon (2026-12-17): a lit gradient key in a charcoal tray with three "fizz" bubbles. Edit the SVGs in
+  `assets/icon`, never the generated files, then run `tools/make_icon.py` and look at 16 px as well.
+- Page content goes inside `neu::scroll`, which reaches into the page padding so shadows aren't clipped.
+  Key mapping and Packet log don't use it: they fill the window and scroll their own list.
 - `setting_row` uses `Sides::shrink_left().wrap()`: the control is laid out first and a long
   description wraps instead of widening the card (a long one used to push cards off-screen).
-- New reusable components go in `src/graphite.rs`, not in screens. Added so far (candidates to fold
-  back into the skill, tell Gert): `segmented`, `setting_row`, `value_text`, `banner`.
-- The one clippy warning (`field_reassign_with_default`) is in the skill's own `graphite.rs`; leave it
-  unless fixing it upstream in the skill too.
-- Always look at the result (screenshots in dark **and** light) before calling UI work done.
+- Always look at the result (screenshots in dark **and** light, and at 940x620) before calling UI work done.
 
 ### Repo
 - Public repo. **Don't commit** the saved vendor web page (`Online Keyboard Driver*`, git-ignored),
@@ -149,6 +172,18 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
   events instead of focus movement, keep focus on a `Sense::focusable_noninteractive()` widget
   and call `memory.set_focus_lock_filter(id, EventFilter{..all true..})` every frame.
 - `Id::new` is deprecated; use `ui.make_persistent_id(salt)`.
+- **Gradients and inner shadows** don't exist in egui: `neu.rs` builds vertex-coloured meshes from an outline
+  (`fill`, `bands`, `line`). All shapes share the font texture, so they still batch.
+- To paint behind something whose size isn't known yet: `painter.add(Shape::Noop)`, lay it out, then
+  `painter.set(idx, shape)`. `neu::card`, `picker` and `number` work this way.
+- `Modal` ignores `spacing.window_margin`: pass it a `Frame`. `TextEdit::frame` replaces `margin`, so put the
+  margin in the frame. Setting a style inside a combo box menu resets its no-wrap mode.
+- eframe names the settings folder after `app_id`. The id is `fizz-control` (Wayland finds the icon by it,
+  through `fizz-control.desktop`), so `main.rs` pins `persistence_path` to the old "Fizz control" folder.
+- On Windows eframe overrides the exe icon with its own "e" unless `with_icon` is set, and scales that one
+  picture for both taskbar and title bar.
+- The window size is persisted, so a screenshot can come out at the previous run's size
+  (`tools/screenshot.sh` uses a fresh data folder).
 
 ## Tooling gotchas
 - PowerShell variables are **case-insensitive**: `$s` overwrites `$S`.
@@ -288,7 +323,7 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
 | Packet log | Done |
 | Theme setting (System/Dark/Light, persisted) | Done |
 | Hot-plug reconnect / unplug detection | Built; unplug detection untested |
-| Linux | Builds should work via hidapi + udev rule; never run on Linux |
+| Linux | Builds and runs (Wayland/KDE, 2026-12-17, with the simulated keyboard). The udev rule works: installed on Gert's PC 2026-12-17, the user can open all three hidraw interfaces. The AppImage connected and read everything from the real keyboard the same day; writing from Linux is still untested |
 
 ## Roadmap (in order)
 
@@ -333,7 +368,7 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
    Keys, Light Settings, Trigger Settings, Switch Calibration, Other Settings, Theme Settings,
    Profile Settings (a "Default Profile", probably stored in the browser), Factory Reset (not built). Skip: profiles (no
    reply), locks (flag off), switch types (one type), sleep timer (blocked command).
-7. Release: **1.0 released 2026-12-08** (tag `v1.0.0`). `.github/workflows/release.yml` builds Windows + Linux on GitHub when a release is published (or by hand with a tag) and uploads the zip/exe/tar.gz. Still to do: app icon, run on Linux once.
+7. Release: **1.0 released 2026-12-08** (tag `v1.0.0`). `.github/workflows/release.yml` builds Windows + Linux on GitHub when a release is published (or by hand with a tag) and uploads the zip/exe/tar.gz. App icon added 2026-12-17 (after 1.0; the Windows exe icon is untested until the next Windows build). Still to do: try saving settings to the real keyboard from Linux.
 
 ## Ideas / open questions
 - What do light-config `power` and `timer` bytes mean? Passed through unchanged for now.
@@ -342,6 +377,6 @@ Launch with `Start-Process`, wait ~4–5 s for it to read the keyboard, capture,
   be listed in the UI once known (observe with the packet log / key tester).
 
 ## Gert's preferences
-- Rust, cross-platform (Windows first, Linux next), apps styled with his Graphite system.
+- Rust, cross-platform (Windows first, Linux next). This app uses the dark neumorphic style (since 2026-12-17).
 - Wants the real keyboard tested where safe; ask before behaviour-changing writes.
 - Keep this file current: record decisions, findings and roadmap changes here.

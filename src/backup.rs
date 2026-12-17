@@ -7,12 +7,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-use egui::{Align, Layout, Ui};
+use egui::Ui;
 use lucide_icons::Icon;
 
 use fizz::profile::{Outcome, Profile, SectionResult, file_stamp, format_utc};
 
-use crate::graphite::{self, Tone, Type, size, space};
+use crate::neu::{self, Tone, Type, space};
 use crate::worker::Request;
 
 /// Name the app is registered under, which decides the data folder.
@@ -122,23 +122,23 @@ impl BackupSection {
         if !self.loaded {
             self.refresh();
         }
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let busy = self.saving || self.restoring;
-        ui.label(graphite::text("Backup and restore", Type::Heading));
-        ui.add_space(space::S2);
+        neu::heading(ui, "Backup and restore");
+        ui.add_space(space::S3);
 
         let mut ask = None;
-        graphite::card(ui, |ui| {
-            graphite::setting_row(
+        neu::card(ui, |ui| {
+            neu::setting_row(
                 ui,
                 "Save settings",
                 Some("Saves the key map, lighting, key colours, actuation, snap tap, macros and polling rate to a file."),
                 |ui| {
                     if self.saving {
-                        ui.add(egui::Spinner::new().size(size::ICON));
+                        neu::spinner(ui);
                     }
                     let can = connected && !busy && self.dir.is_some();
-                    if ui.add_enabled(can, egui::Button::new("Save settings")).clicked()
+                    if neu::button_if(ui, can, "Save settings").clicked()
                         && let Some(dir) = &self.dir
                     {
                         self.saving = true;
@@ -148,44 +148,44 @@ impl BackupSection {
                 },
             );
             if let Some(dir) = &self.dir {
-                graphite::divider(ui);
-                graphite::setting_row(
+                neu::divider(ui);
+                neu::setting_row(
                     ui,
                     "Saved files",
                     Some(&dir.display().to_string()),
                     |ui| {
-                        if graphite::ghost_button(ui, "Open folder").clicked() {
+                        if neu::ghost_button(ui, "Open folder").clicked() {
                             open_folder(dir);
                         }
                     },
                 );
             }
             if !connected {
-                graphite::divider(ui);
+                neu::divider(ui);
                 ui.add_space(space::S2);
                 ui.label(
-                    graphite::text("Connect the keyboard to save or restore settings.", Type::Small)
+                    neu::text("Connect the keyboard to save or restore settings.", Type::Small)
                         .color(p.text_muted),
                 );
                 ui.add_space(space::S2);
             }
             for (i, file) in self.files.iter().enumerate() {
-                graphite::divider(ui);
+                neu::divider(ui);
                 let when = format!("{} UTC", format_utc(file.profile.saved_at));
                 let kind = if file.is_pre_restore() { "Saved before a restore" } else { "Saved settings" };
                 let firmware = file.profile.firmware.as_deref().map(|f| format!(", firmware {f}")).unwrap_or_default();
                 let detail = format!("{kind}. {} sections{firmware}.", file.profile.sections().len());
-                graphite::setting_row(ui, &when, Some(&detail), |ui| {
+                neu::setting_row(ui, &when, Some(&detail), |ui| {
                     let can = connected && !busy;
-                    if ui.add_enabled(can, egui::Button::new("Restore")).clicked() {
+                    if neu::button_if(ui, can, "Restore").clicked() {
                         ask = Some(i);
                     }
                 });
             }
             if self.files.is_empty() && self.dir.is_some() {
-                graphite::divider(ui);
+                neu::divider(ui);
                 ui.add_space(space::S2);
-                ui.label(graphite::text("No saved files yet.", Type::Small).color(p.text_muted));
+                ui.label(neu::text("No saved files yet.", Type::Small).color(p.text_muted));
                 ui.add_space(space::S2);
             }
         });
@@ -202,52 +202,33 @@ impl BackupSection {
             self.confirm = None;
             return;
         };
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let sections: Vec<&str> = file.profile.sections().iter().map(|s| s.name()).collect();
         let other_model = match (file.profile.product.as_deref(), product) {
             (Some(file), Some(this)) if file != this => Some(file.to_owned()),
             _ => None,
         };
-        let mut restore = false;
-        let mut cancel = false;
         let id = ui.make_persistent_id("restore-settings-dialog");
-        let response = egui::Modal::new(id).show(ui.ctx(), |ui| {
-            ui.set_width(size::DIALOG);
-            ui.label(graphite::text("Restore settings?", Type::Title));
-            ui.add_space(space::S3);
-            ui.label(
-                graphite::text(
-                    format!(
-                        "This replaces what the keyboard holds with the saved values for: {}.",
-                        sections.join(", ")
-                    ),
-                    Type::Body,
-                )
-                .color(p.text_secondary),
-            );
-            ui.add_space(space::S2);
-            ui.label(
-                graphite::text(
-                    "Your current settings are saved first, so you can restore them again afterwards.",
-                    Type::Body,
-                )
-                .color(p.text_secondary),
-            );
-            if let Some(model) = &other_model {
-                ui.add_space(space::S3);
-                graphite::banner(
-                    ui,
-                    Tone::Warning,
-                    Icon::TriangleAlert.unicode(),
-                    &format!("This file came from a different keyboard model ({model}). It may not suit this keyboard."),
+        let (restore, cancel) =
+            neu::confirm_dialog(ui, id, "Restore settings?", "Restore settings", |ui| {
+                let what = format!(
+                    "This replaces what the keyboard holds with the saved values for: {}.",
+                    sections.join(", ")
                 );
-            }
-            ui.add_space(space::S6);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                restore = graphite::primary_button(ui, "Restore settings").clicked();
-                cancel = graphite::ghost_button(ui, "Cancel").clicked();
+                let undo = "Your current settings are saved first, so you can restore them again afterwards.";
+                for line in [what.as_str(), undo] {
+                    ui.label(neu::text(line, Type::Body).color(p.text_secondary));
+                }
+                if let Some(model) = &other_model {
+                    ui.add_space(space::S3);
+                    neu::banner(
+                        ui,
+                        Tone::Warning,
+                        Icon::TriangleAlert.unicode(),
+                        &format!("This file came from a different keyboard model ({model}). It may not suit this keyboard."),
+                    );
+                }
             });
-        });
         if restore {
             self.restoring = true;
             self.confirm = None;
@@ -257,7 +238,7 @@ impl BackupSection {
                     dir,
                 });
             }
-        } else if cancel || response.should_close() {
+        } else if cancel {
             self.confirm = None;
         }
     }

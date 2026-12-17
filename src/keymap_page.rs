@@ -10,8 +10,8 @@ use lucide_icons::Icon;
 use fizz::keymap::{self, CATALOGUE, Group, LAYOUT, PhysKey};
 use fizz::protocol::{KeyAction, Layer};
 
-use crate::graphite::{self, Tone, Type, size, space};
-use crate::keyboard_view::{KeyFace, keyboard_view};
+use crate::neu::{self, Tone, Type, size, space};
+use crate::keyboard_view::{KeyFace, KeyState, keyboard_view};
 use crate::worker::{Request, Snapshot};
 
 pub enum Outcome {
@@ -141,9 +141,9 @@ impl KeymapPage {
     pub fn show(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
         let layer = self.layer();
         let Some(keys) = self.edit(layer).cloned() else {
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::CircleAlert.unicode()),
+                Icon::CircleAlert.unicode(),
                 "Couldn't read the key map",
                 "The keyboard didn't send a complete key map. Read it again to retry.",
                 Some("Read again"),
@@ -156,7 +156,7 @@ impl KeymapPage {
         ui.add_space(space::S4);
 
         if layer == Layer::Default && !keymap::has_fn_key(&keys) {
-            graphite::banner(
+            neu::banner(
                 ui,
                 Tone::Warning,
                 Icon::TriangleAlert.unicode(),
@@ -174,7 +174,7 @@ impl KeymapPage {
     }
 
     fn action_bar(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         ui.horizontal(|ui| {
             let mut layer = self.layer();
             let label = |l: Layer, name: &'static str| -> String {
@@ -182,7 +182,7 @@ impl KeymapPage {
             };
             let default_label = label(Layer::Default, "Default layer");
             let fn_label = label(Layer::Fn, "Fn layer");
-            if graphite::segmented(
+            if neu::segmented(
                 ui,
                 &mut layer,
                 &[(Layer::Default, &default_label), (Layer::Fn, &fn_label)],
@@ -192,12 +192,12 @@ impl KeymapPage {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.is_saving() {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    ui.label(graphite::text("Saving", Type::Body).color(p.text_secondary));
+                    neu::spinner(ui);
+                    ui.label(neu::text("Saving", Type::Body).color(p.text_secondary));
                     return;
                 }
                 let changed = self.any_changed();
-                if graphite::primary_button(ui, "Save key map").clicked() && changed {
+                if neu::primary_button(ui, "Save key map").clicked() && changed {
                     for l in [Layer::Default, Layer::Fn] {
                         if self.is_changed(l)
                             && let Some(keys) = self.edit(l).cloned()
@@ -207,15 +207,13 @@ impl KeymapPage {
                         }
                     }
                 }
-                if ui
-                    .add_enabled(changed, egui::Button::new("Discard changes"))
-                    .clicked()
+                if neu::button_if(ui, changed, "Discard changes").clicked()
                 {
                     self.edit_default = self.stored_default.clone();
                     self.edit_fn = self.stored_fn.clone();
                 }
                 if !changed {
-                    ui.label(graphite::text("No unsaved changes", Type::Small).color(p.text_muted));
+                    neu::side_note(ui, "No unsaved changes");
                 }
             });
         });
@@ -229,12 +227,13 @@ impl KeymapPage {
         keys: &[KeyAction],
         stored: Option<&[KeyAction]>,
     ) -> Option<usize> {
-        let p = graphite::palette(ui);
-        // Leave at least half the height for the picker below.
+        let p = neu::palette(ui);
+        // Leave more than half the height for the picker below.
+        let height = ui.available_height() * 0.46;
         keyboard_view(
             ui,
             "keymap",
-            0.5,
+            height,
             |slot| self.selected == Some(slot),
             |key| {
                 let action = keys[key.slot];
@@ -246,7 +245,7 @@ impl KeymapPage {
                     unsaved: stored.is_some_and(|s| s[key.slot] != action),
                     tooltip: format!("{}: {}", key.label, describe_in(layer, action)),
                     swatch: None,
-                    done: false,
+                    state: KeyState::Rest,
                 }
             },
         )
@@ -254,14 +253,14 @@ impl KeymapPage {
     }
 
     fn inspector(&mut self, ui: &mut Ui, layer: Layer, keys: &[KeyAction]) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let Some(slot) = self.selected else {
-            graphite::card(ui, |ui| {
+            neu::card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add_space(space::S5);
-                graphite::empty_state(
+                neu::empty_state(
                     ui,
-                    Some(Icon::Keyboard.unicode()),
+                    Icon::Keyboard.unicode(),
                     "Choose a key",
                     "Click a key above to change what it does.",
                     None,
@@ -280,7 +279,7 @@ impl KeymapPage {
             Layer::Fn => KeyAction::default(),
         };
 
-        graphite::card(ui, |ui| {
+        neu::card(ui, |ui| {
             ui.set_width(ui.available_width());
             // Header: which key, what it does, reset.
             egui::Sides::new().height(size::ROW).show(
@@ -292,7 +291,7 @@ impl KeymapPage {
                             Layer::Default => "",
                             Layer::Fn => "Fn + ",
                         };
-                        ui.label(graphite::text(
+                        ui.label(neu::text(
                             format!("{layer_name}{} key", phys.label),
                             Type::Heading,
                         ));
@@ -300,7 +299,7 @@ impl KeymapPage {
                         if let Some(stored) = stored.filter(|s| *s != current) {
                             line.push_str(&format!(". On the keyboard now: {}", describe_in(layer, stored)));
                         }
-                        ui.label(graphite::text(line, Type::Small).color(p.text_secondary));
+                        ui.label(neu::text(line, Type::Small).color(p.text_secondary));
                     });
                 },
                 |ui| {
@@ -308,9 +307,7 @@ impl KeymapPage {
                         Layer::Default => "Reset key",
                         Layer::Fn => "Use built-in Fn action",
                     };
-                    if ui
-                        .add_enabled(current != reset_to, egui::Button::new(label))
-                        .clicked()
+                    if neu::button_if(ui, current != reset_to, label).clicked()
                         && let Some(edit) = self.edit_mut(layer)
                     {
                         edit[slot] = reset_to;
@@ -318,17 +315,16 @@ impl KeymapPage {
                 },
             );
             ui.add_space(space::S3);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Search keys and actions")
-                    .desired_width(f32::INFINITY),
-            );
+            neu::search(ui, &mut self.search, "Search keys and actions");
             ui.add_space(space::S2);
 
             let query = self.search.trim().to_lowercase();
             let mut chosen = None;
+            // The card fills the window down to the page padding.
+            let height = ui.available_height() - size::CARD_PAD - size::PAGE_PAD;
             ScrollArea::vertical()
                 .auto_shrink([false, false])
+                .max_height(height.max(size::TOOLBAR))
                 .show(ui, |ui| {
                     let mut any = false;
                     for group in Group::ALL {
@@ -341,14 +337,11 @@ impl KeymapPage {
                             continue;
                         }
                         any = true;
-                        graphite::group_header(ui, group.title());
+                        neu::group_header(ui, group.title());
                         ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::splat(space::S2);
+                            ui.spacing_mut().item_spacing = Vec2::splat(space::S3);
                             for def in defs {
-                                let option = egui::Button::new(graphite::text(def.name, Type::Body))
-                                    .selected(current == def.action)
-                                    .min_size(Vec2::new(size::CONTROL_SM, size::CONTROL_SM));
-                                if ui.add(option).clicked() {
+                                if neu::chip(ui, def.name, current == def.action).clicked() {
                                     chosen = Some(def.action);
                                 }
                             }
@@ -366,16 +359,14 @@ impl KeymapPage {
                         .collect();
                     if !macro_options.is_empty() {
                         any = true;
-                        graphite::group_header(ui, "Macros");
+                        neu::group_header(ui, "Macros");
                         ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::splat(space::S2);
+                            ui.spacing_mut().item_spacing = Vec2::splat(space::S3);
                             for (slot, name) in macro_options {
                                 let action =
                                     KeyAction::new(keymap::kind::MACRO, phys.default.code, slot as u8, 0);
-                                let option = egui::Button::new(graphite::text(name, Type::Body))
-                                    .selected(current.kind == keymap::kind::MACRO && current.arg1 as usize == slot)
-                                    .min_size(Vec2::new(size::CONTROL_SM, size::CONTROL_SM));
-                                if ui.add(option).clicked() {
+                                let selected = current.kind == keymap::kind::MACRO && current.arg1 as usize == slot;
+                                if neu::chip(ui, &name, selected).clicked() {
                                     chosen = Some(action);
                                 }
                             }
@@ -384,7 +375,7 @@ impl KeymapPage {
                     if !any {
                         ui.add_space(space::S4);
                         ui.label(
-                            graphite::text("Nothing matches that search.", Type::Body)
+                            neu::text("Nothing matches that search.", Type::Body)
                                 .color(p.text_secondary),
                         );
                     }
@@ -403,7 +394,7 @@ fn key_caption(
     layer: Layer,
     key: &PhysKey,
     action: KeyAction,
-    p: graphite::Palette,
+    p: neu::Palette,
 ) -> (String, egui::Color32) {
     match layer {
         Layer::Default if action == key.default => (key.label.to_owned(), p.text),

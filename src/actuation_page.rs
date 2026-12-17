@@ -9,8 +9,8 @@ use lucide_icons::Icon;
 use fizz::keymap::LAYOUT;
 use fizz::protocol::{KEY_SLOTS, KeyTrigger, TriggerConfig, trigger_mode};
 
-use crate::graphite::{self, Tone, Type, size, space};
-use crate::keyboard_view::{KeyFace, keyboard_view};
+use crate::neu::{self, Tone, Type, space};
+use crate::keyboard_view::{KeyFace, KeyState, keyboard_view};
 use crate::worker::{Request, Snapshot};
 
 /// The editable view of one key's settings. Rapid trigger with one
@@ -105,9 +105,9 @@ impl ActuationPage {
 
     pub fn show(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
         let (Some(config), Some(keys)) = (self.config, self.edit.clone()) else {
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::CircleAlert.unicode()),
+                Icon::CircleAlert.unicode(),
                 "Couldn't read actuation settings",
                 "The keyboard didn't answer the actuation requests. Read it again to retry.",
                 Some("Read again"),
@@ -120,11 +120,12 @@ impl ActuationPage {
         ui.add_space(space::S4);
 
         let changed: BTreeSet<usize> = self.changed_slots().into_iter().collect();
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
+        let height = neu::viewport_height(ui) * 0.5;
         let clicked = keyboard_view(
             ui,
             "actuation",
-            0.55,
+            height,
             |slot| self.selected.contains(&slot),
             |key| {
                 let Some(t) = keys[key.slot] else {
@@ -135,7 +136,7 @@ impl ActuationPage {
                         unsaved: false,
                         tooltip: format!("{}: no reply from the keyboard", key.label),
                         swatch: None,
-                    done: false,
+                        state: KeyState::Rest,
                     };
                 };
                 let f = Fields::from(t);
@@ -157,7 +158,7 @@ impl ActuationPage {
                     unsaved: changed.contains(&key.slot),
                     tooltip,
                     swatch: None,
-                    done: false,
+                    state: KeyState::Rest,
                 }
             },
         );
@@ -172,46 +173,40 @@ impl ActuationPage {
         }
         ui.add_space(space::S2);
         ui.label(
-            graphite::text(
+            neu::text(
                 "Numbers are the actuation point in mm. Accent numbers have rapid trigger on. Ctrl-click to choose several keys.",
                 Type::Small,
             )
             .color(p.text_muted),
         );
         ui.add_space(space::S4);
-        egui::ScrollArea::vertical()
-            .id_salt("actuation-inspector")
-            .show(ui, |ui| {
-                ui.add_enabled_ui(!self.saving, |ui| self.inspector(ui, &config));
-            });
+        ui.add_enabled_ui(!self.saving, |ui| self.inspector(ui, &config));
     }
 
     fn action_bar(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         ui.horizontal(|ui| {
-            if graphite::ghost_button(ui, "Select all").clicked() {
+            if neu::ghost_button(ui, "Select all").clicked() {
                 self.selected = LAYOUT.iter().map(|k| k.slot).collect();
             }
-            if graphite::ghost_button(ui, "Select none").clicked() {
+            if neu::ghost_button(ui, "Select none").clicked() {
                 self.selected.clear();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.saving {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    ui.label(graphite::text("Saving", Type::Body).color(p.text_secondary));
+                    neu::spinner(ui);
+                    ui.label(neu::text("Saving", Type::Body).color(p.text_secondary));
                     return;
                 }
                 let changed = self.changed_slots();
-                if graphite::primary_button(ui, "Save actuation").clicked() && !changed.is_empty() {
+                if neu::primary_button(ui, "Save actuation").clicked() && !changed.is_empty() {
                     let groups = self.groups(&changed);
                     if !groups.is_empty() {
                         self.saving = true;
                         let _ = tx.send(Request::SaveTriggers(groups));
                     }
                 }
-                if ui
-                    .add_enabled(!changed.is_empty(), egui::Button::new("Discard changes"))
-                    .clicked()
+                if neu::button_if(ui, !changed.is_empty(), "Discard changes").clicked()
                 {
                     self.edit = self.stored.clone();
                 }
@@ -220,7 +215,7 @@ impl ActuationPage {
                     1 => "1 key changed".to_owned(),
                     n => format!("{n} keys changed"),
                 };
-                ui.label(graphite::text(note, Type::Small).color(p.text_muted));
+                neu::side_note(ui, &note);
             });
         });
     }
@@ -242,7 +237,7 @@ impl ActuationPage {
     }
 
     fn inspector(&mut self, ui: &mut Ui, config: &TriggerConfig) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let Some(edit) = self.edit.as_mut() else { return };
         let selected: Vec<usize> = self
             .selected
@@ -251,12 +246,12 @@ impl ActuationPage {
             .filter(|s| edit[*s].is_some())
             .collect();
         let Some(&first) = selected.first() else {
-            graphite::card(ui, |ui| {
+            neu::card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add_space(space::S5);
-                graphite::empty_state(
+                neu::empty_state(
                     ui,
-                    Some(Icon::Keyboard.unicode()),
+                    Icon::Keyboard.unicode(),
                     "Choose keys",
                     "Click a key to change where it actuates, or select all to change every key.",
                     None,
@@ -272,7 +267,7 @@ impl ActuationPage {
             .any(|s| edit[*s].map(Fields::from) != Some(before));
         let mut f = before;
 
-        graphite::card(ui, |ui| {
+        neu::card(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let title = if selected.len() == 1 {
@@ -281,70 +276,67 @@ impl ActuationPage {
                 } else {
                     format!("{} keys selected", selected.len())
                 };
-                ui.label(graphite::text(title, Type::Heading));
+                ui.label(neu::text(title, Type::Heading));
                 if mixed {
-                    graphite::badge(ui, "Mixed settings, showing the first key", Tone::Neutral);
+                    neu::badge(ui, "Mixed settings, showing the first key", Tone::Neutral);
                 }
             });
             ui.add_space(space::S2);
 
             let mm_slider = |ui: &mut Ui, steps: &mut u16, lo: u16, hi: u16| {
                 let mut mm = config.mm(*steps);
-                let response = ui.add(
-                    egui::Slider::new(&mut mm, config.mm(lo)..=config.mm(hi))
-                        .step_by(config.unit_mm as f64)
-                        .fixed_decimals(2)
-                        .suffix(" mm"),
-                );
+                let range = config.mm(lo)..=config.mm(hi);
+                let step = f64::from(config.unit_mm);
+                let response = neu::slider(ui, &mut mm, range, step, 2, " mm");
                 if response.changed() {
                     *steps = config.steps(mm).clamp(lo, hi);
                 }
             };
 
-            graphite::setting_row(
+            neu::setting_row(
                 ui,
                 "Actuation point",
                 Some("How far the key travels before it registers. Lower is more sensitive."),
                 |ui| mm_slider(ui, &mut f.travel, config.min_steps, config.max_steps),
             );
-            graphite::divider(ui);
-            graphite::setting_row(
+            neu::divider(ui);
+            neu::setting_row(
                 ui,
                 "Rapid trigger",
                 Some("Re-press and release by movement direction instead of a fixed point."),
                 |ui| {
-                    ui.add(egui::Checkbox::without_text(&mut f.rapid));
+                    neu::toggle(ui, &mut f.rapid, "Rapid trigger");
                 },
             );
             let rt_lo = 1;
             let rt_hi = config.rt_max_steps();
             if f.rapid {
-                graphite::divider(ui);
-                graphite::setting_row(
+                neu::divider(ui);
+                neu::setting_row(
                     ui,
                     "Separate press and release",
                     Some("Set different distances for pressing again and for releasing."),
                     |ui| {
-                        ui.add(egui::Checkbox::without_text(&mut f.split));
+                        neu::toggle(ui, &mut f.split, "Separate press and release");
                     },
                 );
-                graphite::divider(ui);
+                neu::divider(ui);
                 if f.split {
-                    graphite::setting_row(
+                    neu::setting_row(
                         ui,
                         "Press sensitivity",
                         Some("How far the key must move down again to press."),
                         |ui| mm_slider(ui, &mut f.press, rt_lo, rt_hi),
                     );
-                    graphite::divider(ui);
-                    graphite::setting_row(
+                    neu::divider(ui);
+                    neu::setting_row(
                         ui,
                         "Release sensitivity",
                         Some("How far the key must rise to release."),
                         |ui| mm_slider(ui, &mut f.release, rt_lo, rt_hi),
                     );
                 } else {
-                    graphite::setting_row(
+                    neu::setting_row(
                         ui,
                         "Sensitivity",
                         Some("How far the key must move to press again or release."),
@@ -354,7 +346,7 @@ impl ActuationPage {
             }
             ui.add_space(space::S2);
             ui.label(
-                graphite::text(
+                neu::text(
                     format!(
                         "This keyboard accepts {:.2}–{:.2} mm in {:.2} mm steps.",
                         config.mm(config.min_steps),

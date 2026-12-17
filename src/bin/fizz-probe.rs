@@ -53,7 +53,7 @@ fn main() {
         Ok(kb) => kb,
         Err(e) => {
             eprintln!("Couldn't open the keyboard: {e}.");
-            eprintln!("Check that it's plugged in. On Linux, install linux/99-fizz.rules.");
+            eprintln!("Check that it's plugged in. On Linux, install linux/70-fizz.rules.");
             std::process::exit(1);
         }
     };

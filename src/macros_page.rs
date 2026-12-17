@@ -15,7 +15,7 @@ use fizz::protocol::{KeyAction, MACRO_MAX_STEPS, MACRO_SLOTS, Macro, MacroStep, 
 use fizz::recorder::{DEFAULT_DELAY_MS, MAX_DELAY_MS, Recorder, Timing, is_balanced};
 
 use crate::capture;
-use crate::graphite::{self, Tone, Type, size, space};
+use crate::neu::{self, Side, Tone, Type, size, space};
 use crate::keyboard_view::capture_keys;
 use crate::worker::{Request, Snapshot};
 
@@ -206,9 +206,9 @@ impl MacrosPage {
 
     pub fn show(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
         let Some(mut macros) = self.edit.clone() else {
-            graphite::empty_state(
+            neu::empty_state(
                 ui,
-                Some(Icon::CircleAlert.unicode()),
+                Icon::CircleAlert.unicode(),
                 "Couldn't read the macros",
                 "The keyboard didn't send all 10 macro slots. Read it again to retry.",
                 Some("Read again"),
@@ -222,7 +222,7 @@ impl MacrosPage {
             capture_keys(ui, "macro-recorder");
         }
 
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let recording = self.recording.is_some();
         let changed = self.stored.as_ref() != Some(&macros);
         let invalid = macros.iter().flatten().any(|m| !is_balanced(&m.steps));
@@ -231,81 +231,74 @@ impl MacrosPage {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.saving {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                    ui.label(graphite::text("Saving", Type::Body).color(p.text_secondary));
+                    neu::spinner(ui);
+                    ui.label(neu::text("Saving", Type::Body).color(p.text_secondary));
                     return;
                 }
                 let save = ui.add_enabled_ui(!invalid && !recording, |ui| {
-                    graphite::primary_button(ui, "Save macros")
+                    neu::primary_button(ui, "Save macros")
                 });
                 if save.inner.clicked() && changed {
                     self.saving = true;
                     let _ = tx.send(Request::SaveMacros(macros.clone()));
                 }
-                if ui
-                    .add_enabled(changed, egui::Button::new("Discard changes"))
-                    .clicked()
+                if neu::button_if(ui, changed, "Discard changes").clicked()
                 {
                     self.recording = None;
                     self.edit = self.stored.clone();
                     macros = self.edit.clone().unwrap_or_default();
                 }
                 if changed {
-                    graphite::badge(ui, "Unsaved changes", Tone::Accent);
+                    neu::badge(ui, "Unsaved changes", Tone::Accent);
                 }
             });
         });
         ui.add_space(space::S4);
 
-        ui.horizontal_top(|ui| {
-            // Slot list.
-            let mut picked = None;
-            ui.vertical(|ui| {
-                ui.set_width(size::INSPECTOR);
-                graphite::card(ui, |ui| {
-                    ui.set_width(ui.available_width());
+        neu::columns(ui, size::INSPECTOR, |ui, side| match side {
+            Side::Left => {
+                let mut picked = None;
+                neu::card(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = space::S2;
                     for (slot, m) in macros.iter().enumerate() {
                         let label = match m {
                             Some(m) => format!("Macro {}  ·  {} steps", slot + 1, m.steps.len()),
                             None => format!("Macro {}  ·  empty", slot + 1),
                         };
                         let glyph = if m.is_some() { Icon::ListVideo } else { Icon::Plus };
-                        if graphite::nav_row(ui, Some(glyph.unicode()), &label, self.selected == slot)
-                            .clicked()
+                        if neu::nav_row(ui, glyph.unicode(), &label, self.selected == slot).clicked()
                         {
                             picked = Some(slot);
                         }
                     }
                 });
-            });
-            if let Some(slot) = picked {
-                // A recording belongs to one macro: finish it before moving on.
-                self.stop_in(&mut macros, Some(now_ms));
-                self.selected = slot;
+                if let Some(slot) = picked {
+                    // A recording belongs to one macro: finish it before moving on.
+                    self.stop_in(&mut macros, Some(now_ms));
+                    self.selected = slot;
+                }
             }
-            ui.add_space(space::S5);
-            // Editor.
-            ui.vertical(|ui| {
+            Side::Right => {
                 ui.add_enabled_ui(!self.saving, |ui| self.editor(ui, &mut macros, now_ms));
-            });
+            }
         });
         self.edit = Some(macros);
     }
 
     fn editor(&mut self, ui: &mut Ui, macros: &mut [Option<Macro>], now_ms: f64) {
-        let p = graphite::palette(ui);
+        let p = neu::palette(ui);
         let slot = self.selected.min(MACRO_SLOTS - 1);
         let users = self.users.get(slot).cloned().unwrap_or_default();
         let recording_here = self.recording.as_ref().is_some_and(|r| r.slot == slot);
         let timing = self.timing();
 
         let Some(m) = macros[slot].as_mut() else {
-            graphite::card(ui, |ui| {
+            neu::card(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.add_space(space::S6);
-                if graphite::empty_state(
+                if neu::empty_state(
                     ui,
-                    Some(Icon::ListVideo.unicode()),
+                    Icon::ListVideo.unicode(),
                     &format!("Macro {} is empty", slot + 1),
                     "Create a macro, then add the keys it should press or record them.",
                     Some("Create macro"),
@@ -321,45 +314,43 @@ impl MacrosPage {
             return;
         };
 
-        graphite::card(ui, |ui| {
+        neu::card(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(graphite::text(format!("Macro {}", slot + 1), Type::Heading));
+            ui.label(neu::text(format!("Macro {}", slot + 1), Type::Heading));
             let used = if users.is_empty() {
                 "Not assigned to a key yet. Assign it on the Key mapping page.".to_owned()
             } else {
                 format!("Assigned to {}.", users.join(", "))
             };
-            ui.label(graphite::text(used, Type::Small).color(p.text_secondary));
+            ui.label(neu::text(used, Type::Small).color(p.text_secondary));
             ui.add_space(space::S3);
 
-            graphite::setting_row(ui, "When the key is pressed", None, |ui| {
-                egui::ComboBox::from_id_salt(("macro-play", slot))
-                    .selected_text(macro_play::name(m.play))
-                    .show_ui(ui, |ui| {
+            neu::setting_row(ui, "When the key is pressed", None, |ui| {
+                neu::picker(ui, ("macro-play", slot), macro_play::name(m.play), |ui| {
                         for play in macro_play::ALL {
                             ui.selectable_value(&mut m.play, play, macro_play::name(play));
                         }
                     });
             });
             if m.play == macro_play::TIMES {
-                graphite::divider(ui);
-                graphite::setting_row(ui, "Number of times", None, |ui| {
-                    ui.add(egui::DragValue::new(&mut m.count).range(1..=99));
+                neu::divider(ui);
+                neu::setting_row(ui, "Number of times", None, |ui| {
+                    neu::number(ui, egui::DragValue::new(&mut m.count).range(1..=99));
                 });
             }
         });
 
         ui.add_space(space::S5);
         ui.horizontal(|ui| {
-            ui.label(graphite::text("Steps", Type::Heading));
-            graphite::badge(ui, &format!("{} of {MACRO_MAX_STEPS}", m.steps.len()), Tone::Neutral);
+            ui.label(neu::text("Steps", Type::Heading));
+            neu::badge(ui, &format!("{} of {MACRO_MAX_STEPS}", m.steps.len()), Tone::Neutral);
         });
         ui.add_space(space::S2);
 
         if let Some(r) = self.recording.as_ref().filter(|_| recording_here) {
             let n = r.rec.recorded(&m.steps);
             let noun = if n == 1 { "step" } else { "steps" };
-            graphite::banner(
+            neu::banner(
                 ui,
                 Tone::Accent,
                 Icon::Circle.unicode(),
@@ -371,39 +362,38 @@ impl MacrosPage {
         let can_record = m.steps.len() + 2 <= MACRO_MAX_STEPS;
         let mut start = false;
         let mut stop = false;
-        graphite::card(ui, |ui| {
+        neu::card(ui, |ui| {
             ui.set_width(ui.available_width());
 
             // Recording controls.
-            graphite::setting_row(
+            neu::setting_row(
                 ui,
                 "Record keys",
                 Some("Press keys in this window to add them to the end of the steps. Some keys, such as the Windows key, can't be recorded here; use Add key press for those."),
                 |ui| {
                     if recording_here {
-                        stop = ui.button("Stop recording").clicked();
+                        stop = neu::button(ui, "Stop recording").clicked();
                     } else {
-                        start = ui
-                            .add_enabled(can_record, egui::Button::new("Record keys"))
-                            .clicked();
+                        start = neu::button_if(ui, can_record, "Record keys").clicked();
                     }
                 },
             );
-            graphite::divider(ui);
-            graphite::setting_row(
+            neu::divider(ui);
+            neu::setting_row(
                 ui,
                 "Delays while recording",
                 Some("Recorded keeps the pauses you make. Fixed waits the same time after every step."),
                 |ui| {
                     ui.add_enabled_ui(!recording_here, |ui| {
                         if self.fixed_timing {
-                            ui.add(
+                            neu::number(
+                                ui,
                                 egui::DragValue::new(&mut self.fixed_ms)
                                     .range(0..=MAX_DELAY_MS)
                                     .suffix(" ms"),
                             );
                         }
-                        graphite::segmented(
+                        neu::segmented(
                             ui,
                             &mut self.fixed_timing,
                             &[(false, "Recorded"), (true, "Fixed")],
@@ -411,7 +401,7 @@ impl MacrosPage {
                     });
                 },
             );
-            graphite::divider(ui);
+            neu::divider(ui);
 
             // Everything below is locked while recording.
             ui.add_enabled_ui(!recording_here, |ui| {
@@ -420,31 +410,32 @@ impl MacrosPage {
                 let count = m.steps.len();
                 for (i, step) in m.steps.iter_mut().enumerate() {
                     if i > 0 {
-                        graphite::divider(ui);
+                        neu::divider(ui);
                     }
                     let action = if step.press { "Press" } else { "Release" };
                     let title = format!("{}.  {action} {}", i + 1, step_target(step));
-                    graphite::setting_row(ui, &title, None, |ui| {
-                        if graphite::icon_button(ui, Icon::Trash2.unicode(), "Remove step").clicked() {
+                    neu::setting_row(ui, &title, None, |ui| {
+                        if neu::icon_button(ui, Icon::Trash2.unicode(), "Remove step").clicked() {
                             remove = Some(i);
                         }
                         if i + 1 < count
-                            && graphite::icon_button(ui, Icon::ChevronDown.unicode(), "Move down")
+                            && neu::icon_button(ui, Icon::ChevronDown.unicode(), "Move down")
                                 .clicked()
                         {
                             swap = Some(i);
                         }
                         if i > 0
-                            && graphite::icon_button(ui, Icon::ChevronUp.unicode(), "Move up").clicked()
+                            && neu::icon_button(ui, Icon::ChevronUp.unicode(), "Move up").clicked()
                         {
                             swap = Some(i - 1);
                         }
-                        ui.add(
+                        neu::number(
+                            ui,
                             egui::DragValue::new(&mut step.delay_ms)
                                 .range(0..=MAX_DELAY_MS)
                                 .suffix(" ms"),
                         );
-                        ui.label(graphite::text("then wait", Type::Small).color(p.text_muted));
+                        ui.label(neu::text("then wait", Type::Small).color(p.text_muted));
                     });
                 }
                 if let Some(i) = remove {
@@ -455,7 +446,7 @@ impl MacrosPage {
                 }
                 if m.steps.is_empty() {
                     ui.label(
-                        graphite::text(
+                        neu::text(
                             "No steps yet. Record keys, or add a key press or a click below.",
                             Type::Body,
                         )
@@ -464,7 +455,7 @@ impl MacrosPage {
                 }
 
                 // Add steps: a press and a release together.
-                graphite::divider(ui);
+                neu::divider(ui);
                 ui.add_space(space::S3);
                 let room = m.steps.len() + 2 <= MACRO_MAX_STEPS;
                 let pair = |code: u8, mouse: bool| {
@@ -476,41 +467,36 @@ impl MacrosPage {
                     })
                 };
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("macro-new-key")
-                        .selected_text(
-                            keymap::lookup(KeyAction::key(self.new_key)).map_or("Key", |d| d.name),
-                        )
-                        .show_ui(ui, |ui| {
-                            for def in CATALOGUE.iter().filter(|d| d.action.kind == kind::KEY) {
-                                ui.selectable_value(&mut self.new_key, def.action.code, def.name);
-                            }
-                        });
-                    if ui.add_enabled(room, egui::Button::new("Add key press")).clicked() {
+                    let name =
+                        keymap::lookup(KeyAction::key(self.new_key)).map_or("Key", |d| d.name);
+                    neu::picker(ui, "macro-new-key", name, |ui| {
+                        for def in CATALOGUE.iter().filter(|d| d.action.kind == kind::KEY) {
+                            ui.selectable_value(&mut self.new_key, def.action.code, def.name);
+                        }
+                    });
+                    if neu::button_if(ui, room, "Add key press").clicked() {
                         m.steps.extend(pair(self.new_key, false));
                     }
                 });
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt("macro-new-mouse")
-                        .selected_text(
-                            MOUSE_BUTTONS
-                                .iter()
-                                .find(|(b, _)| *b == self.new_mouse)
-                                .map_or("Mouse", |(_, n)| *n),
-                        )
-                        .show_ui(ui, |ui| {
-                            for (bit, name) in MOUSE_BUTTONS {
-                                ui.selectable_value(&mut self.new_mouse, bit, name);
-                            }
-                        });
-                    if ui.add_enabled(room, egui::Button::new("Add click")).clicked() {
+                    let name = MOUSE_BUTTONS
+                        .iter()
+                        .find(|(b, _)| *b == self.new_mouse)
+                        .map_or("Mouse", |(_, n)| *n);
+                    neu::picker(ui, "macro-new-mouse", name, |ui| {
+                        for (bit, name) in MOUSE_BUTTONS {
+                            ui.selectable_value(&mut self.new_mouse, bit, name);
+                        }
+                    });
+                    if neu::button_if(ui, room, "Add click").clicked() {
                         m.steps.extend(pair(self.new_mouse, true));
                     }
                 });
                 if !room {
-                    graphite::field_hint(ui, "A macro can have up to 40 steps (20 key presses).", false);
+                    neu::field_hint(ui, "A macro can have up to 40 steps (20 key presses).", false);
                 }
                 if !is_balanced(&m.steps) {
-                    graphite::field_hint(
+                    neu::field_hint(
                         ui,
                         "Every press needs a matching release after it. Fix the steps before saving.",
                         true,
@@ -535,18 +521,14 @@ impl MacrosPage {
         ui.horizontal(|ui| {
             let bound = !users.is_empty();
             let busy = recording_here || stop;
-            if ui
-                .add_enabled(!busy && !m.steps.is_empty(), egui::Button::new("Clear steps"))
-                .clicked()
+            if neu::button_if(ui, !busy && !m.steps.is_empty(), "Clear steps").clicked()
             {
                 m.steps.clear();
             }
-            clear_macro = ui
-                .add_enabled(!busy && !bound, egui::Button::new("Clear macro"))
-                .clicked();
+            clear_macro = neu::button_if(ui, !busy && !bound, "Clear macro").clicked();
             if bound {
                 ui.label(
-                    graphite::text(
+                    neu::text(
                         "Unassign it from its keys on the Key mapping page before clearing it.",
                         Type::Small,
                     )

@@ -7,14 +7,13 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
 
-use egui::{Align, Layout, Sense, Ui, vec2};
-use lucide_icons::Icon;
+use egui::{Align, Layout, Ui};
 
 use fizz::keymap::LAYOUT;
 use fizz::protocol::{KeyTrigger, TriggerConfig};
 
-use crate::graphite::{self, Tone, Type, radius, size, space};
-use crate::keyboard_view::{KeyFace, capture_keys, keyboard_view};
+use crate::neu::{self, Gauge, Side, Tone, Type, size, space};
+use crate::keyboard_view::{KeyFace, KeyState, capture_keys, keyboard_view};
 use crate::worker::Request;
 
 /// Steps below this count as "not pressed" (the sensor idles at a few steps).
@@ -120,34 +119,95 @@ impl KeyTestPage {
         if self.running {
             capture_keys(ui, "key-test");
         }
-        let p = graphite::palette(ui);
-
-        graphite::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(graphite::text("Test the keys", Type::Heading));
-            ui.add_space(space::S2);
-            ui.label(
-                graphite::text(
-                    "Press a key and see how far down it is, in millimetres. The marker shows where the key actuates. Handy for checking that a setting feels like you expect.",
-                    Type::Body,
-                )
-                .color(p.text_secondary),
-            );
-        });
-        ui.add_space(space::S4);
-
+        let p = neu::palette(ui);
         let running = self.running;
-        let busy = self.pending;
+
+        neu::card(ui, |ui| {
+            neu::columns(ui, size::GAUGE, |ui, side| match side {
+                Side::Left => self.dial(ui),
+                Side::Right => self.details(ui, tx),
+            });
+        });
+        ui.add_space(space::S6);
+
+        let depths = &self.depths;
+        let unit = self.unit();
+        let height = neu::viewport_height(ui) * 0.5;
+        keyboard_view(
+            ui,
+            "key-test",
+            height,
+            |slot| Some(slot) == self.current,
+            |key| {
+                let depth = depths.get(&key.slot).copied().unwrap_or(0);
+                let pressed = depth >= PRESSED_MIN;
+                KeyFace {
+                    top: String::new(),
+                    main: key.label.to_owned(),
+                    main_color: if running { p.text } else { p.text_muted },
+                    unsaved: false,
+                    swatch: None,
+                    state: if pressed { KeyState::Pressed } else { KeyState::Rest },
+                    tooltip: format!("{}: {:.2} mm", key.label, depth as f32 * unit),
+                }
+            },
+        );
+    }
+
+    fn current_trigger(&self) -> Option<KeyTrigger> {
+        self.current
+            .and_then(|slot| self.triggers.get(slot).copied().flatten())
+    }
+
+    fn current_depth(&self) -> u16 {
+        self.current
+            .and_then(|slot| self.depths.get(&slot).copied())
+            .unwrap_or(0)
+    }
+
+    /// The gauge: how deep the key is, with a tick where it actuates.
+    fn dial(&self, ui: &mut Ui) {
+        let max = self.config.map_or(340, |c| c.max_steps).max(1);
+        let share = |steps: u16| steps as f32 / max as f32;
+        let depth = self.current_depth();
+        neu::gauge(
+            ui,
+            size::GAUGE,
+            &Gauge {
+                value: share(depth),
+                big: &format!("{:.2}", depth as f32 * self.unit()),
+                unit: "mm",
+                marker: self.current_trigger().map(|t| share(t.travel)),
+            },
+        );
+    }
+
+    /// The key's name and numbers, or what to do; and the start/stop button.
+    fn details(&mut self, ui: &mut Ui, tx: &Sender<Request>) {
+        let p = neu::palette(ui);
+        let running = self.running;
+        let unit = self.unit();
+        ui.set_min_height(size::GAUGE);
+
         ui.horizontal(|ui| {
-            graphite::badge(
-                ui,
-                if running { "Testing" } else { "Not started" },
-                if running { Tone::Accent } else { Tone::Neutral },
-            );
+            let (label, tone) = match running {
+                true => ("Testing", Tone::Accent),
+                false => ("Not started", Tone::Neutral),
+            };
+            neu::badge(ui, label, tone);
+            let actuated = self
+                .current_trigger()
+                .is_some_and(|t| self.current_depth() >= t.travel);
+            if running && actuated {
+                neu::badge(ui, "Actuated", Tone::Success);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if busy {
-                    ui.add(egui::Spinner::new().size(size::ICON));
-                } else if graphite::primary_button(ui, if running { "Stop test" } else { "Start test" }).clicked() {
+                if self.pending {
+                    neu::spinner(ui);
+                    return;
+                }
+                let label = if running { "Stop test" } else { "Start test" };
+                if neu::primary_button(ui, label).clicked() {
                     self.pending = true;
                     if running {
                         self.send(tx, Request::StopTravelTest);
@@ -165,83 +225,36 @@ impl KeyTestPage {
         });
         ui.add_space(space::S4);
 
-        if !running {
-            graphite::banner(
-                ui,
-                Tone::Neutral,
-                Icon::Info.unicode(),
-                "Choose Start test, then press keys. While the test runs, key presses don't operate this window.",
-            );
-            return;
-        }
-
-        self.readout(ui);
-        ui.add_space(space::S4);
-
-        let depths = &self.depths;
-        let unit = self.unit();
-        keyboard_view(
-            ui,
-            "key-test",
-            0.6,
-            |slot| Some(slot) == self.current,
-            |key| {
-                let depth = depths.get(&key.slot).copied().unwrap_or(0);
-                let pressed = depth >= PRESSED_MIN;
-                KeyFace {
-                    top: String::new(),
-                    main: key.label.to_owned(),
-                    main_color: if pressed { p.success } else { p.text },
-                    unsaved: false,
-                    swatch: None,
-                    done: pressed,
-                    tooltip: format!("{}: {:.2} mm", key.label, depth as f32 * unit),
-                }
-            },
-        );
-    }
-
-    /// The big readout for the key being pressed, with a depth bar.
-    fn readout(&self, ui: &mut Ui) {
-        let p = graphite::palette(ui);
-        let unit = self.unit();
-        graphite::card(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let Some(slot) = self.current else {
-                ui.label(graphite::text("Press a key", Type::Title).color(p.text_secondary));
-                return;
-            };
-            let name = LAYOUT.iter().find(|k| k.slot == slot).map_or("?", |k| k.label);
-            let depth = self.depths.get(&slot).copied().unwrap_or(0);
-            let trigger = self.triggers.get(slot).copied().flatten();
-            let max = self.config.map_or(340, |c| c.max_steps).max(1);
-
-            ui.horizontal(|ui| {
-                ui.label(graphite::text(name, Type::Title));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(graphite::value_text(ui, format!("{:.2} mm", depth as f32 * unit), true));
+        let name = self
+            .current
+            .and_then(|slot| LAYOUT.iter().find(|k| k.slot == slot))
+            .map(|k| k.label);
+        match name {
+            Some(name) => {
+                ui.label(neu::text(name, Type::Display).color(p.text));
+                ui.add_space(space::S3);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::S7;
+                    let mm = |steps: u16| format!("{:.2}", steps as f32 * unit);
+                    neu::stat(ui, "Deepest this press", &mm(self.deepest), "mm", Type::Title);
+                    if let Some(t) = self.current_trigger() {
+                        neu::stat(ui, "Actuates at", &mm(t.travel), "mm", Type::Title);
+                    }
                 });
-            });
-            ui.add_space(space::S3);
-
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), space::S4), Sense::hover());
-            let painter = ui.painter();
-            painter.rect_filled(rect, radius::SM, p.raised);
-            let frac = |steps: u16| (steps as f32 / max as f32).clamp(0.0, 1.0);
-            let mut fill = rect;
-            fill.set_right(rect.left() + rect.width() * frac(depth));
-            let actuated = trigger.is_some_and(|t| depth >= t.travel);
-            painter.rect_filled(fill, radius::SM, if actuated { p.success } else { p.accent });
-            if let Some(t) = trigger {
-                let x = rect.left() + rect.width() * frac(t.travel);
-                painter.vline(x, rect.y_range(), egui::Stroke::new(2.0, p.text));
             }
-            ui.add_space(space::S2);
-            let mut text = format!("Deepest this press: {:.2} mm", self.deepest as f32 * unit);
-            if let Some(t) = trigger {
-                text += &format!("   Actuates at: {:.2} mm", t.travel as f32 * unit);
+            None => {
+                let (title, body) = if running {
+                    ("Press a key", "While the test runs, key presses don't operate this window.")
+                } else {
+                    (
+                        "Test the keys",
+                        "Choose Start test, then press a key to see how far down it is, in millimetres. The tick on the dial shows where the key actuates. Handy for checking that a setting feels like you expect.",
+                    )
+                };
+                ui.label(neu::text(title, Type::Title).color(p.text));
+                ui.add_space(space::S2);
+                ui.label(neu::text(body, Type::Body).color(p.text_secondary));
             }
-            ui.label(graphite::text(text, Type::Small).color(p.text_muted));
-        });
+        }
     }
 }

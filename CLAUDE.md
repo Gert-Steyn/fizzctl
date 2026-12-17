@@ -1,6 +1,6 @@
 # CLAUDE.md: Fizz control
 
-Local, offline replacement for the IllumiPC web configurator, for Gert's **Redragon Fizz Magnetic
+Local, offline replacement for the IllumiPC web configurator, for **Redragon Fizz Magnetic
 Plus**. Rust + egui, Windows first, Linux second. Public repo: https://github.com/Gert-Steyn/fizzctl
 (`main`). Read this file first; update it whenever something important is learned or the roadmap
 moves. `PROTOCOL.md` is the full protocol reference; this file holds context, rules and plans.

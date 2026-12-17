@@ -669,28 +669,30 @@ pub fn lit(ui: &Ui, rect: Rect, r: f32, pressed: bool) -> Shape {
 }
 
 /// A keycap's face under a backlight: the light's own colour at full strength,
-/// mixed into the material by how bright the light is.
-fn backlight(surface: Color32, light: [f32; 3]) -> (Color32, f32) {
+/// mixed into the material by how bright the light is. The light theme takes
+/// less of it, so its dark text stays readable on deep blue.
+fn backlight(ui: &Ui, surface: Color32, light: [f32; 3]) -> (Color32, f32) {
     let strength = light.into_iter().fold(0.0, f32::max).clamp(0.0, 1.0);
     if strength <= 0.0 {
         return (surface, 0.0);
     }
     let [r, g, b] = light.map(|v| (v / strength * 255.0) as u8);
     let colour = Color32::from_rgb(r, g, b);
-    (mix(surface, colour, strength * 0.88), strength)
+    let most = if ui.visuals().dark_mode { 0.88 } else { 0.62 };
+    (mix(surface, colour, strength * most), strength)
 }
 
 /// A raised keycap with a light under it. `light` has components 0 to 1.
 pub fn backlit(ui: &Ui, rect: Rect, r: f32, light: [f32; 3], hovered: bool) -> Shape {
     let p = palette(ui);
-    let (face, strength) = backlight(p.surface_top, light);
+    let (face, strength) = backlight(ui, p.surface_top, light);
     if strength <= 0.0 {
         return raised(ui, rect, r, Lift::Key, hovered);
     }
     // Many of these are redrawn for every frame of an effect, so this is kept
     // to one shadow and one glow.
     let edge = outline(rect, r);
-    let (below, _) = backlight(p.surface_btm, light.map(|v| v * 0.85));
+    let (below, _) = backlight(ui, p.surface_btm, light.map(|v| v * 0.85));
     let face = if hovered { mix(face, p.knob_light, 0.12) } else { face };
     Shape::Vec(vec![
         blurred(rect, r, 3.0, 6.0, -1.0, p.shadow_dark),
@@ -703,15 +705,20 @@ pub fn backlit(ui: &Ui, rect: Rect, r: f32, light: [f32; 3], hovered: bool) -> S
     ])
 }
 
-/// Text colour that stays readable on [`backlit`].
-pub fn on_backlit(ui: &Ui, light: [f32; 3]) -> Color32 {
-    let (face, _) = backlight(palette(ui).surface_top, light);
-    let luminance =
-        0.299 * f32::from(face.r()) + 0.587 * f32::from(face.g()) + 0.114 * f32::from(face.b());
-    if luminance > 140.0 {
-        Palette::LIGHT.text
-    } else {
-        Palette::DARK.text
+/// A soft edge behind the text on a [`backlit`] keycap. The text keeps one
+/// colour whatever the light does, and this keeps it readable when the two are
+/// close. Paint it just before the text, at the same position.
+pub fn backlit_text_edge(ui: &Ui, pos: Pos2, text: &Arc<egui::Galley>, light: [f32; 3]) {
+    let p = palette(ui);
+    let (_, strength) = backlight(ui, p.surface_top, light);
+    if strength <= 0.0 {
+        return;
+    }
+    let edge = if ui.visuals().dark_mode { Color32::BLACK } else { Color32::WHITE };
+    let edge = edge.gamma_multiply(0.5 * strength);
+    for offset in [vec2(-0.8, 0.0), vec2(0.8, 0.0), vec2(0.0, -0.8), vec2(0.0, 1.0)] {
+        ui.painter()
+            .galley_with_override_text_color(pos + offset, text.clone(), edge);
     }
 }
 

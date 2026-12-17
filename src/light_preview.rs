@@ -11,6 +11,7 @@ use fizz::protocol::{KeyAction, LightConfig};
 
 use crate::capture;
 use crate::keyboard_view::{KeyFace, KeyState, keyboard_view};
+use crate::neu;
 
 /// 30 frames a second: smooth enough, and half the work of 60.
 const FRAME: Duration = Duration::from_millis(33);
@@ -89,10 +90,11 @@ impl LightPreview {
         // Eyes see half the light as more than half as bright.
         let level = f32::from(cfg.brightness) / f32::from(max_brightness.max(1));
         let level = level.min(1.0).powf(0.6);
+        let text = neu::palette(ui).text;
         let face = |key: &PhysKey| KeyFace {
             top: String::new(),
             main: key.label.to_owned(),
-            main_color: egui::Color32::PLACEHOLDER,
+            main_color: text,
             unsaved: false,
             light: Some(effects::colour(cfg, key, self.tick, &self.presses).map(|v| v * level)),
             state: KeyState::Rest,

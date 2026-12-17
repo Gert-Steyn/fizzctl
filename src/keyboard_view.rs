@@ -120,9 +120,7 @@ pub fn keyboard_view(
 
         let color = match face.state {
             KeyState::Pressed => p.on_accent,
-            _ => face
-                .light
-                .map_or(face.main_color, |light| neu::on_backlit(ui, light)),
+            _ => face.main_color,
         };
         let middle = rect.center();
         let wrap = rect.width() - space::S2 * 2.0;
@@ -137,7 +135,11 @@ pub fn keyboard_view(
         if let Some(top) = top {
             painter.galley(pos2(middle.x - top.size().x / 2.0, y), top, p.text_muted);
         }
-        painter.galley(pos2(middle.x, y + top_height), main, color);
+        let at = pos2(middle.x, y + top_height);
+        if let Some(light) = face.light {
+            neu::backlit_text_edge(ui, at, &main, light);
+        }
+        painter.galley(at, main, color);
 
         if face.unsaved {
             let dot = rect.right_top() + Vec2::new(-space::S3, space::S3);

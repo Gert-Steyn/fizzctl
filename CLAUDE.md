@@ -131,6 +131,8 @@ On Windows, launch with `Start-Process`, wait ~4–5 s for it to read the keyboa
   `grep -nE 'Color32::from|from_rgb|add_space\([0-9]|egui::(Button|Slider|Checkbox|ComboBox)' src/app.rs src/*_page.rs src/backup.rs`.
 - One primary button per view. Write labels in sentence case, verb first; `neu` uppercases buttons and
   captions when drawing, and screen readers still get the original text. Lucide icons only.
+- Labels on lit keys keep the theme's one text colour (Gert, 2026-12-17: switching between black and white
+  looked strange). A soft edge behind them (`neu::backlit_text_edge`) keeps them readable.
 - The light theme is our own addition (the style is dark only): same shapes, light tokens. Fresh
   installs start in Dark; a saved choice is kept.
 - Fonts: **Montserrat** (Regular, Medium, SemiBold, Bold; Bold only for `Type::Display`) and JetBrains Mono,

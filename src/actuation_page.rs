@@ -9,7 +9,7 @@ use lucide_icons::Icon;
 use fizz::keymap::LAYOUT;
 use fizz::protocol::{KEY_SLOTS, KeyTrigger, TriggerConfig, trigger_mode};
 
-use crate::neu::{self, Tone, Type, space};
+use crate::neu::{self, Accent, Tone, Type, space};
 use crate::keyboard_view::{KeyFace, KeyState, keyboard_view};
 use crate::worker::{Request, Snapshot};
 
@@ -283,11 +283,11 @@ impl ActuationPage {
             });
             ui.add_space(space::S2);
 
-            let mm_slider = |ui: &mut Ui, steps: &mut u16, lo: u16, hi: u16| {
+            let mm_slider = |ui: &mut Ui, steps: &mut u16, lo: u16, hi: u16, accent: Accent| {
                 let mut mm = config.mm(*steps);
                 let range = config.mm(lo)..=config.mm(hi);
                 let step = f64::from(config.unit_mm);
-                let response = neu::slider(ui, &mut mm, range, step, 2, " mm");
+                let response = neu::slider_accent(ui, &mut mm, range, step, 2, " mm", accent);
                 if response.changed() {
                     *steps = config.steps(mm).clamp(lo, hi);
                 }
@@ -297,7 +297,7 @@ impl ActuationPage {
                 ui,
                 "Actuation point",
                 Some("How far the key travels before it registers. Lower is more sensitive."),
-                |ui| mm_slider(ui, &mut f.travel, config.min_steps, config.max_steps),
+                |ui| mm_slider(ui, &mut f.travel, config.min_steps, config.max_steps, Accent::Amber),
             );
             neu::divider(ui);
             neu::setting_row(
@@ -317,7 +317,12 @@ impl ActuationPage {
                     "Separate press and release",
                     Some("Set different distances for pressing again and for releasing."),
                     |ui| {
-                        neu::toggle(ui, &mut f.split, "Separate press and release");
+                        neu::toggle_accent(
+                            ui,
+                            &mut f.split,
+                            "Separate press and release",
+                            Accent::Blue,
+                        );
                     },
                 );
                 neu::divider(ui);
@@ -326,21 +331,21 @@ impl ActuationPage {
                         ui,
                         "Press sensitivity",
                         Some("How far the key must move down again to press."),
-                        |ui| mm_slider(ui, &mut f.press, rt_lo, rt_hi),
+                        |ui| mm_slider(ui, &mut f.press, rt_lo, rt_hi, Accent::Cyan),
                     );
                     neu::divider(ui);
                     neu::setting_row(
                         ui,
                         "Release sensitivity",
                         Some("How far the key must rise to release."),
-                        |ui| mm_slider(ui, &mut f.release, rt_lo, rt_hi),
+                        |ui| mm_slider(ui, &mut f.release, rt_lo, rt_hi, Accent::Lime),
                     );
                 } else {
                     neu::setting_row(
                         ui,
                         "Sensitivity",
                         Some("How far the key must move to press again or release."),
-                        |ui| mm_slider(ui, &mut f.press, rt_lo, rt_hi),
+                        |ui| mm_slider(ui, &mut f.press, rt_lo, rt_hi, Accent::Cyan),
                     );
                 }
             }

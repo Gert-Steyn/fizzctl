@@ -12,7 +12,7 @@ use egui::{Align, Layout, Ui};
 use fizz::keymap::LAYOUT;
 use fizz::protocol::{KeyTrigger, TriggerConfig};
 
-use crate::neu::{self, Gauge, Side, Tone, Type, size, space};
+use crate::neu::{self, Accent, Gauge, Side, Tone, Type, size, space};
 use crate::keyboard_view::{KeyFace, KeyState, capture_keys, keyboard_view};
 use crate::worker::Request;
 
@@ -178,6 +178,7 @@ impl KeyTestPage {
                 big: &format!("{:.2}", depth as f32 * self.unit()),
                 unit: "mm",
                 marker: self.current_trigger().map(|t| share(t.travel)),
+                accent: Accent::Amber,
             },
         );
     }
@@ -206,8 +207,12 @@ impl KeyTestPage {
                     neu::spinner(ui);
                     return;
                 }
-                let label = if running { "Stop test" } else { "Start test" };
-                if neu::primary_button(ui, label).clicked() {
+                let (label, accent) = if running {
+                    ("Stop test", Accent::Coral)
+                } else {
+                    ("Start test", Accent::Lime)
+                };
+                if neu::primary_button_accent(ui, label, accent).clicked() {
                     self.pending = true;
                     if running {
                         self.send(tx, Request::StopTravelTest);

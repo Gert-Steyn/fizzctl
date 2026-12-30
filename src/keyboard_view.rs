@@ -5,7 +5,7 @@ use egui::{Color32, Rect, Sense, Ui, Vec2, pos2};
 
 use fizz::keymap::{LAYOUT, LAYOUT_SIZE, PhysKey};
 
-use crate::neu::{self, Lift, Type, radius, space};
+use crate::neu::{self, Accent, Lift, Type, radius, space};
 
 /// Largest drawing scale, so the keyboard doesn't get cartoonishly big on a
 /// wide window. Layout units are about 1 px per unit at scale 1.
@@ -101,7 +101,7 @@ pub fn keyboard_view(
             || face.state == KeyState::Done
             || response.is_pointer_button_down_on();
         painter.add(if face.state == KeyState::Pressed {
-            neu::lit(ui, rect, r, true)
+            neu::lit_with(ui, rect, r, true, Accent::Cyan)
         } else if sunk {
             neu::inset(ui, rect, r, 8.0)
         } else if let Some(light) = face.light {
@@ -112,14 +112,14 @@ pub fn keyboard_view(
         if face.state == KeyState::Done {
             painter.add(neu::ring(ui, rect, r, 1.5, p.success));
         } else if selected && face.state == KeyState::Rest {
-            painter.add(neu::gradient_ring(ui, rect, r, 2.0));
+            painter.add(neu::gradient_ring_with(ui, rect, r, 2.0, Accent::Cyan));
         }
         if response.has_focus() {
             painter.add(neu::ring(ui, rect.expand(1.0), r + 1.0, 2.0, p.accent));
         }
 
         let color = match face.state {
-            KeyState::Pressed => p.on_accent,
+            KeyState::Pressed => Accent::Cyan.on_fill(),
             _ => face.main_color,
         };
         let middle = rect.center();
@@ -143,7 +143,7 @@ pub fn keyboard_view(
 
         if face.unsaved {
             let dot = rect.right_top() + Vec2::new(-space::S3, space::S3);
-            painter.circle_filled(dot, space::S2 - 1.0, p.accent);
+            painter.circle_filled(dot, space::S2 - 1.0, Accent::Amber.color(ui));
         }
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if !face.tooltip.is_empty() {

@@ -1,14 +1,15 @@
-//! The app's design system: dark neumorphism ("soft UI") for egui / eframe.
+//! The app's design system: colourful neumorphism ("soft UI") for egui / eframe.
 //!
-//! Every surface is the same charcoal as the window. Depth comes only from
-//! soft shadows: things you press or that hold content are *raised*, things
-//! that contain or track something are *inset*. One gradient (pink, violet,
-//! blue) is reserved for the main action, the active state and live data.
+//! Every surface is the same charcoal (or cool off-white in light mode) as the
+//! window. Depth comes only from soft shadows: things you press or that hold
+//! content are *raised*, things that contain or track something are *inset*.
+//! Vibrant, glowing multi-colour gradients (`Accent`) highlight primary actions,
+//! active states, status chips, toggles, sliders, gauges and live data.
 //!
-//! Tokens follow the dark-neumorphic-ui skill, at desktop density. egui has no
-//! gradient fills or inner shadows, so they are small vertex-coloured meshes
-//! built here. Screen code uses the palette, constants and helpers from this
-//! module and never hard-codes a colour, size, radius or spacing value.
+//! egui has no gradient fills or inner shadows, so they are small vertex-coloured
+//! meshes built here. Screen code uses the palette, accents, constants and
+//! helpers from this module and never hard-codes a colour, size, radius or
+//! spacing value.
 //!
 //! Call [`install`] once at startup.
 
@@ -50,9 +51,8 @@ pub struct Palette {
     pub text_secondary: Color32,
     pub text_muted: Color32,
     pub text_disabled: Color32,
-    /// Flat violet, only for small text and focus rings. Fills use the gradient.
+    /// Flat sky-blue accent, only for small text and focus rings. Fills use [`Accent`].
     pub accent: Color32,
-    pub on_accent: Color32,
     pub success: Color32,
     pub warning: Color32,
     pub danger: Color32,
@@ -68,59 +68,132 @@ const fn white(alpha: u8) -> Color32 {
     Color32::from_rgba_premultiplied(alpha, alpha, alpha, alpha)
 }
 
-/// The accent gradient. The same in both themes.
-const PINK: Color32 = hex(0xDC5CFF);
-const VIOLET: Color32 = hex(0x8B52FF);
-const BLUE: Color32 = hex(0x2A6BFF);
+/// Colourful glowing accent gradients used across buttons, nav discs, chips,
+/// toggles, sliders, gauges and banners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accent {
+    Cyan,
+    Blue,
+    Lime,
+    Amber,
+    Coral,
+    Violet,
+    Magenta,
+}
+
+impl Accent {
+    /// Two-stop gradient from start (top-right / left) to end (bottom-left / right).
+    pub const fn stops(self) -> (Color32, Color32) {
+        match self {
+            Self::Cyan => (hex(0x00F0D8), hex(0x00B8FF)),
+            Self::Blue => (hex(0x2EB2FF), hex(0x2C62FF)),
+            Self::Lime => (hex(0x88F53B), hex(0x1ED878)),
+            Self::Amber => (hex(0xFFD21A), hex(0xFF7E00)),
+            Self::Coral => (hex(0xFF5E7E), hex(0xEE1F4B)),
+            Self::Violet => (hex(0xA05BFF), hex(0x4E5DFF)),
+            Self::Magenta => (hex(0xFF3AD4), hex(0xB345FF)),
+        }
+    }
+
+    /// Soft coloured bloom behind a glowing surface.
+    pub const fn glow(self) -> Color32 {
+        match self {
+            Self::Cyan => hex(0x00D8F0),
+            Self::Blue => hex(0x288CFF),
+            Self::Lime => hex(0x4CE860),
+            Self::Amber => hex(0xFFA200),
+            Self::Coral => hex(0xFF3860),
+            Self::Violet => hex(0x7E57FF),
+            Self::Magenta => hex(0xE83CE8),
+        }
+    }
+
+    /// Readable ink for text or icons drawn directly on top of this gradient.
+    pub const fn on_fill(self) -> Color32 {
+        match self {
+            Self::Cyan | Self::Lime | Self::Amber => hex(0x14181F),
+            Self::Blue | Self::Coral | Self::Violet | Self::Magenta => hex(0xFFFFFF),
+        }
+    }
+
+    /// Flat readable tint for text and outlines on neutral surfaces.
+    pub const fn tint(self, dark: bool) -> Color32 {
+        match (self, dark) {
+            (Self::Cyan, true) => hex(0x2CE6FF),
+            (Self::Blue, true) => hex(0x48B6FF),
+            (Self::Lime, true) => hex(0x5AE874),
+            (Self::Amber, true) => hex(0xFFB830),
+            (Self::Coral, true) => hex(0xFF6B86),
+            (Self::Violet, true) => hex(0xB288FF),
+            (Self::Magenta, true) => hex(0xFF6EE0),
+            (Self::Cyan, false) => hex(0x0082AD),
+            (Self::Blue, false) => hex(0x0E6CD6),
+            (Self::Lime, false) => hex(0x14803C),
+            (Self::Amber, false) => hex(0xB35900),
+            (Self::Coral, false) => hex(0xCC1E44),
+            (Self::Violet, false) => hex(0x5D38D6),
+            (Self::Magenta, false) => hex(0xB81FA8),
+        }
+    }
+
+    /// Sample this accent's gradient at `t` in `0..=1`.
+    pub fn at(self, t: f32) -> Color32 {
+        let (a, b) = self.stops();
+        mix(a, b, t)
+    }
+
+    /// Flat tint for whichever theme `ui` is currently drawn in.
+    pub fn color(self, ui: &Ui) -> Color32 {
+        self.tint(ui.visuals().dark_mode)
+    }
+}
 
 impl Palette {
     pub const DARK: Self = Self {
-        bg: hex(0x292C31),
-        surface_top: hex(0x2E3137),
-        surface_btm: hex(0x26292E),
-        well: hex(0x23262A),
-        shadow_dark: Color32::from_black_alpha(128),
-        shadow_deep: Color32::from_black_alpha(80),
+        bg: hex(0x24272D),
+        surface_top: hex(0x2B2F36),
+        surface_btm: hex(0x23262C),
+        well: hex(0x1D2026),
+        shadow_dark: Color32::from_black_alpha(138),
+        shadow_deep: Color32::from_black_alpha(86),
         hilite: white(12),
         hilite_edge: white(18),
-        inner_shadow: Color32::from_black_alpha(125),
+        inner_shadow: Color32::from_black_alpha(135),
         rule: white(26),
         text: hex(0xF4F5F7),
         text_secondary: hex(0xB4B9C2),
         text_muted: hex(0x9AA1AB),
         text_disabled: hex(0x6E747F),
-        accent: hex(0xB996FF),
-        on_accent: hex(0xFFFFFF),
-        success: hex(0x52D69C),
-        warning: hex(0xF2BC57),
-        danger: hex(0xFF7A8E),
-        knob_light: hex(0xF1F1F3),
-        knob_dark: hex(0xA6A8AE),
+        accent: hex(0x38B6FF),
+        success: hex(0x4EE878),
+        warning: hex(0xFFB82E),
+        danger: hex(0xFF5A78),
+        knob_light: hex(0xF4F5F7),
+        knob_dark: hex(0xA6AAB2),
     };
 
-    /// Not part of the original style: the same shapes with light tokens.
+    /// Light theme: the same shapes with crisp cool-porcelain tokens.
     pub const LIGHT: Self = Self {
-        bg: hex(0xE4E8EF),
-        surface_top: hex(0xEDF0F5),
-        surface_btm: hex(0xDFE4EC),
-        well: hex(0xD5DBE5),
-        shadow_dark: Color32::from_rgba_premultiplied(50, 60, 83, 115),
-        shadow_deep: Color32::from_rgba_premultiplied(26, 31, 43, 60),
-        hilite: white(170),
-        hilite_edge: white(220),
-        inner_shadow: Color32::from_rgba_premultiplied(50, 60, 83, 115),
-        rule: Color32::from_black_alpha(36),
-        text: hex(0x262A33),
+        bg: hex(0xE7EBF2),
+        surface_top: hex(0xF1F4F9),
+        surface_btm: hex(0xE0E5EE),
+        well: hex(0xD7DDE7),
+        shadow_dark: Color32::from_rgba_premultiplied(50, 60, 83, 110),
+        shadow_deep: Color32::from_rgba_premultiplied(26, 31, 43, 55),
+        hilite: white(180),
+        hilite_edge: white(230),
+        inner_shadow: Color32::from_rgba_premultiplied(50, 60, 83, 110),
+        rule: Color32::from_black_alpha(34),
+        text: hex(0x222630),
         text_secondary: hex(0x4B515E),
         text_muted: hex(0x596070),
         text_disabled: hex(0x8D94A3),
-        accent: hex(0x6A35E0),
-        on_accent: hex(0xFFFFFF),
-        success: hex(0x12693F),
-        warning: hex(0x7D5200),
-        danger: hex(0xB3243C),
+        accent: hex(0x0E76CC),
+        success: hex(0x14803C),
+        warning: hex(0xB35900),
+        danger: hex(0xCC1E44),
         knob_light: hex(0xFFFFFF),
-        knob_dark: hex(0xC3C8D2),
+        knob_dark: hex(0xC5CBD6),
     };
 
     pub const fn of(theme: Theme) -> Self {
@@ -142,15 +215,6 @@ pub fn palette(ui: &Ui) -> Palette {
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     a.lerp_to_gamma(b, t.clamp(0.0, 1.0))
-}
-
-/// The accent gradient at `t`: 0 = pink, 0.5 = violet, 1 = blue.
-fn accent_at(t: f32) -> Color32 {
-    if t < 0.5 {
-        mix(PINK, VIOLET, t * 2.0)
-    } else {
-        mix(VIOLET, BLUE, t * 2.0 - 1.0)
-    }
 }
 
 /// Position along the diagonal of `rect`: 0 top right, 1 bottom left.
@@ -284,11 +348,6 @@ pub fn caption(ui: &Ui, s: &str) -> RichText {
         .color(palette(ui).text_muted)
 }
 
-/// A Lucide icon as text.
-pub fn icon(glyph: char) -> RichText {
-    RichText::new(glyph.to_string()).font(icon_font(size::ICON))
-}
-
 fn font_definitions(fonts: &Fonts) -> FontDefinitions {
     // Start from egui's defaults so they remain as fallbacks for glyphs the
     // bundled fonts lack.
@@ -389,8 +448,8 @@ fn style(theme: Theme) -> Style {
     };
     v.window_shadow = floating;
     v.popup_shadow = floating;
-    v.selection.bg_fill = VIOLET;
-    v.selection.stroke = Stroke::new(1.0, p.on_accent);
+    v.selection.bg_fill = Accent::Blue.glow();
+    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
     v.text_cursor.stroke = Stroke::new(2.0, p.accent);
 
     let w = &mut v.widgets;
@@ -650,20 +709,27 @@ pub fn inset(ui: &Ui, rect: Rect, r: f32, depth: f32) -> Shape {
     ])
 }
 
-/// An accent-gradient surface with its glow.
-pub fn lit(ui: &Ui, rect: Rect, r: f32, pressed: bool) -> Shape {
+/// An accent-gradient surface with its coloured glow.
+pub fn lit_with(ui: &Ui, rect: Rect, r: f32, pressed: bool, accent: Accent) -> Shape {
     let p = palette(ui);
     let edge = outline(rect, r);
     let reach = rect.height().clamp(8.0, 40.0);
-    let glow = VIOLET.gamma_multiply(if pressed { 0.25 } else { 0.5 });
+    let glow_alpha = if ui.visuals().dark_mode {
+        if pressed { 0.28 } else { 0.55 }
+    } else if pressed {
+        0.20
+    } else {
+        0.42
+    };
+    let glow = accent.glow().gamma_multiply(glow_alpha);
     let mut shapes = vec![
-        blurred(rect, r, reach * 0.16, reach * 0.55, -1.0, glow),
-        fill(&edge, rect.center(), px(ui), |q| accent_at(diagonal(rect, q))).into(),
+        blurred(rect, r, reach * 0.16, reach * 0.62, -1.0, glow),
+        fill(&edge, rect.center(), px(ui), |q| accent.at(diagonal(rect, q))).into(),
     ];
     if pressed {
         shapes.push(inner_shadow(&edge, 7.0, &p));
     } else {
-        shapes.push(top_light(&edge, Color32::from_white_alpha(80)).into());
+        shapes.push(top_light(&edge, Color32::from_white_alpha(95)).into());
     }
     Shape::Vec(shapes)
 }
@@ -723,9 +789,9 @@ pub fn backlit_text_edge(ui: &Ui, pos: Pos2, text: &Arc<egui::Galley>, light: [f
 }
 
 /// An accent-gradient outline just inside `rect`.
-pub fn gradient_ring(ui: &Ui, rect: Rect, r: f32, width: f32) -> Shape {
+pub fn gradient_ring_with(ui: &Ui, rect: Rect, r: f32, width: f32, accent: Accent) -> Shape {
     line(&outline(rect, r), true, -width / 2.0, width, px(ui), |q| {
-        accent_at(diagonal(rect, q))
+        accent.at(diagonal(rect, q))
     })
     .into()
 }
@@ -739,8 +805,8 @@ fn focus_ring(ui: &Ui, rect: Rect, r: f32) -> Shape {
     ring(ui, rect.expand(4.0), r + 4.0, 2.0, palette(ui).accent)
 }
 
-/// A silver knob; with `on`, the accent gradient instead.
-fn knob(ui: &Ui, centre: Pos2, r: f32, on: f32) -> Shape {
+/// A silver knob; with `on`, the given accent gradient and coloured glow instead.
+fn knob(ui: &Ui, centre: Pos2, r: f32, on: f32, accent: Accent) -> Shape {
     let p = palette(ui);
     let rect = Rect::from_center_size(centre, Vec2::splat(2.0 * r));
     let edge = outline(rect, r);
@@ -748,13 +814,21 @@ fn knob(ui: &Ui, centre: Pos2, r: f32, on: f32) -> Shape {
         let t = ((q.x - rect.left()) * 0.35 + (q.y - rect.top()) * 0.65) / (2.0 * r);
         mix(p.knob_light, p.knob_dark, t)
     };
-    let color = |q: Pos2| mix(silver(q), accent_at(diagonal(rect, q)), on);
+    let color = |q: Pos2| mix(silver(q), accent.at(diagonal(rect, q)), on);
+    let glow_strength = if ui.visuals().dark_mode { 0.68 } else { 0.50 };
     Shape::Vec(vec![
         blurred(rect, r, r * 0.3, r * 0.9, 0.0, p.shadow_dark),
-        blurred(rect, r, r * 0.2, r * 1.2, 0.0, VIOLET.gamma_multiply(0.6 * on)),
+        blurred(
+            rect,
+            r,
+            r * 0.18,
+            r * 1.35,
+            0.0,
+            accent.glow().gamma_multiply(glow_strength * on),
+        ),
         fill(&edge, centre, px(ui), color).into(),
         line(&edge, true, -r * 0.18, r * 0.28, px(ui), |_| {
-            Color32::from_white_alpha(70)
+            Color32::from_white_alpha(80)
         })
         .into(),
     ])
@@ -902,7 +976,7 @@ pub fn columns(ui: &mut Ui, left_width: f32, mut add: impl FnMut(&mut Ui, Side))
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    Primary,
+    Primary(Accent),
     Raised,
     Flat,
 }
@@ -928,8 +1002,8 @@ fn paint_button(ui: &Ui, response: &Response, kind: Kind, r: f32) -> Rect {
     let rect = response.rect.translate(vec2(0.0, lift));
     let painter = ui.painter();
     match (kind, down) {
-        (Kind::Primary, _) => {
-            painter.add(lit(ui, rect, r, down));
+        (Kind::Primary(accent), _) => {
+            painter.add(lit_with(ui, rect, r, down, accent));
         }
         (_, true) => {
             painter.add(inset(ui, rect, r, 8.0));
@@ -952,7 +1026,7 @@ fn paint_button(ui: &Ui, response: &Response, kind: Kind, r: f32) -> Rect {
 fn text_button(ui: &mut Ui, label: &str, kind: Kind) -> Response {
     let p = palette(ui);
     let color = match kind {
-        Kind::Primary => p.on_accent,
+        Kind::Primary(accent) => accent.on_fill(),
         Kind::Raised => p.text,
         Kind::Flat => p.text_secondary,
     };
@@ -972,9 +1046,14 @@ fn text_button(ui: &mut Ui, label: &str, kind: Kind) -> Response {
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The one main action of a view. At most one per view.
+/// The one main action of a view, in vibrant cyan. At most one per view.
 pub fn primary_button(ui: &mut Ui, label: &str) -> Response {
-    text_button(ui, label, Kind::Primary)
+    primary_button_accent(ui, label, Accent::Cyan)
+}
+
+/// A main action button in a specific accent colour (e.g. Amber to start, Coral to stop/delete).
+pub fn primary_button_accent(ui: &mut Ui, label: &str, accent: Accent) -> Response {
+    text_button(ui, label, Kind::Primary(accent))
 }
 
 /// A normal raised button.
@@ -1025,7 +1104,8 @@ pub fn round_button(ui: &mut Ui, glyph: char, tooltip: &str) -> Response {
 /// A small selectable key-like tile, for pickers with many options.
 pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let p = palette(ui);
-    let color = if selected { p.on_accent } else { p.text };
+    let accent = Accent::Blue;
+    let color = if selected { accent.on_fill() } else { p.text };
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), Type::Key.font(), color);
@@ -1035,7 +1115,7 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     response.widget_info(|| WidgetInfo::selected(egui::Role::Button, enabled, selected, label));
     if ui.is_rect_visible(rect.expand(size::CONTROL_SM)) {
         let shape = if selected {
-            lit(ui, rect, radius::KEY, false)
+            lit_with(ui, rect, radius::KEY, false, accent)
         } else if response.is_pointer_button_down_on() {
             inset(ui, rect, radius::KEY, 6.0)
         } else {
@@ -1055,9 +1135,14 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
 // Navigation and headings
 // ---------------------------------------------------------------------------
 
-/// Full-width navigation / list row. The selected row is pressed in and its
-/// icon sits on the accent gradient.
-pub fn nav_row(ui: &mut Ui, glyph: char, label: &str, selected: bool) -> Response {
+/// Full-width navigation / list row with a chosen accent colour for the active icon disc.
+pub fn nav_row_accent(
+    ui: &mut Ui,
+    glyph: char,
+    label: &str,
+    selected: bool,
+    accent: Accent,
+) -> Response {
     let p = palette(ui);
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), size::ROW), Sense::click());
@@ -1074,12 +1159,13 @@ pub fn nav_row(ui: &mut Ui, glyph: char, label: &str, selected: bool) -> Respons
             Vec2::splat(size::CONTROL_SM - space::S2),
         );
         let (icon_color, text_color) = match (selected, active) {
-            (true, _) => (p.on_accent, p.text),
-            (_, true) => (p.text, p.text),
+            (true, _) => (accent.on_fill(), p.text),
+            (_, true) => (accent.color(ui), p.text),
             _ => (p.text_muted, p.text_secondary),
         };
         if selected {
-            ui.painter().add(lit(ui, disc, disc.width() / 2.0, false));
+            ui.painter()
+                .add(lit_with(ui, disc, disc.width() / 2.0, false, accent));
         }
         let glyph_size = if selected { size::ICON - space::S1 } else { size::ICON };
         ui.painter().text(
@@ -1103,9 +1189,10 @@ pub fn nav_row(ui: &mut Ui, glyph: char, label: &str, selected: bool) -> Respons
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The app's mark: an accent orb with an icon, and the name beside it.
+/// The app's mark: a glowing accent orb with an icon, and the name beside it.
 pub fn brand(ui: &mut Ui, glyph: char, name: &str) {
     let p = palette(ui);
+    let accent = Accent::Violet;
     let (rect, _) =
         ui.allocate_exact_size(vec2(ui.available_width(), size::TOOLBAR - space::S6), Sense::hover());
     let orb = Rect::from_center_size(
@@ -1113,13 +1200,13 @@ pub fn brand(ui: &mut Ui, glyph: char, name: &str) {
         Vec2::splat(size::CONTROL),
     );
     let painter = ui.painter();
-    painter.add(lit(ui, orb, orb.width() / 2.0, false));
+    painter.add(lit_with(ui, orb, orb.width() / 2.0, false, accent));
     painter.text(
         orb.center(),
         Align2::CENTER_CENTER,
         glyph,
         icon_font(size::ICON + space::S1),
-        p.on_accent,
+        accent.on_fill(),
     );
     painter.text(
         pos2(orb.right() + space::S4, rect.center().y),
@@ -1242,8 +1329,8 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
         });
         let r = rect.height() / 2.0;
         let color = if selected {
-            ui.painter().add(lit(ui, rect, r, false));
-            p.on_accent
+            ui.painter().add(raised(ui, rect, r, Lift::Control, false));
+            Accent::Blue.color(ui)
         } else if response.hovered() {
             p.text
         } else {
@@ -1262,8 +1349,13 @@ pub fn segmented<T: PartialEq + Copy>(ui: &mut Ui, value: &mut T, options: &[(T,
     changed
 }
 
-/// On/off switch. `name` is what screen readers call it.
+/// On/off switch (defaults to glowing emerald-lime). `name` is what screen readers call it.
 pub fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
+    toggle_accent(ui, on, name, Accent::Lime)
+}
+
+/// On/off switch with a chosen glowing knob accent.
+pub fn toggle_accent(ui: &mut Ui, on: &mut bool, name: &str, accent: Accent) -> Response {
     let (rect, mut response) =
         ui.allocate_exact_size(vec2(52.0, size::CONTROL_SM), Sense::click());
     if response.clicked() {
@@ -1281,7 +1373,7 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, name: &str) -> Response {
             ui.painter().add(focus_ring(ui, track, track.height() / 2.0));
         }
         let x = egui::lerp(rect.left() + r..=rect.right() - r, t);
-        ui.painter().add(knob(ui, pos2(x, rect.center().y), r, t));
+        ui.painter().add(knob(ui, pos2(x, rect.center().y), r, t, accent));
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -1323,15 +1415,15 @@ fn number_sized(ui: &mut Ui, value: egui::DragValue<'_>, width: f32) -> Response
     response
 }
 
-/// Slider: an inset groove, an accent fill and a silver knob, with the number
-/// beside it. `step` is the smallest change; `decimals` how it is shown.
-pub fn slider<N: egui::emath::Numeric>(
+/// Slider with a chosen glowing track accent, inset groove and silver knob.
+pub fn slider_accent<N: egui::emath::Numeric>(
     ui: &mut Ui,
     value: &mut N,
     range: std::ops::RangeInclusive<N>,
     step: f64,
     decimals: usize,
     suffix: &str,
+    accent: Accent,
 ) -> Response {
     let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
     let number_width = 84.0;
@@ -1366,15 +1458,27 @@ pub fn slider<N: egui::emath::Numeric>(
             let half = groove.height() / 2.0;
             ui.painter().add(inset(ui, groove, half, 5.0));
             let filled = groove.with_max_x(x);
-            let edge = outline(filled, half);
-            ui.painter().add(fill(&edge, filled.center(), px(ui), |q| {
-                accent_at(1.0 - (q.x - groove.left()) / groove.width())
-            }));
+            if filled.width() > 2.0 {
+                let glow_alpha = if ui.visuals().dark_mode { 0.42 } else { 0.28 };
+                ui.painter().add(blurred(
+                    filled,
+                    half,
+                    0.0,
+                    8.0,
+                    0.0,
+                    accent.glow().gamma_multiply(glow_alpha),
+                ));
+                let edge = outline(filled, half);
+                ui.painter().add(fill(&edge, filled.center(), px(ui), |q| {
+                    accent.at((q.x - groove.left()) / groove.width())
+                }));
+            }
             if slider.has_focus() {
                 ui.painter()
                     .circle_stroke(pos2(x, rect.center().y), r + 3.0, Stroke::new(2.0, palette(ui).accent));
             }
-            ui.painter().add(knob(ui, pos2(x, rect.center().y), r - 1.0, 0.0));
+            ui.painter()
+                .add(knob(ui, pos2(x, rect.center().y), r - 1.0, 0.0, accent));
             let speed = step.max((hi - lo) / 400.0);
             let typed = number_sized(
                 ui,
@@ -1513,51 +1617,60 @@ pub enum Tone {
 }
 
 impl Tone {
-    fn color(self, p: &Palette) -> Color32 {
+    fn accent(self) -> Option<Accent> {
         match self {
-            Self::Neutral => p.text_muted,
-            Self::Accent => p.accent,
-            Self::Success => p.success,
-            Self::Warning => p.warning,
-            Self::Danger => p.danger,
+            Self::Neutral => None,
+            Self::Accent => Some(Accent::Cyan),
+            Self::Success => Some(Accent::Lime),
+            Self::Warning => Some(Accent::Amber),
+            Self::Danger => Some(Accent::Coral),
         }
     }
 }
 
-/// Small inset pill. Every tone but neutral has a coloured light in it.
+/// Status chip. Semantic tones are bright glowing pills; neutral stays inset.
 pub fn badge(ui: &mut Ui, label: &str, tone: Tone) -> Response {
     let p = palette(ui);
-    let color = if tone == Tone::Neutral { p.text_secondary } else { p.text };
+    let accent = tone.accent();
+    let color = match accent {
+        Some(a) => a.on_fill(),
+        None => p.text_secondary,
+    };
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), Type::Key.font(), color);
-    let dot = if tone == Tone::Neutral { 0.0 } else { space::S3 + 6.0 };
-    let size = vec2(galley.size().x + 2.0 * space::S4 + dot, 26.0);
+    let size = vec2(galley.size().x + 2.0 * space::S4, 26.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, enabled, label));
-    ui.painter().add(inset(ui, rect, size.y / 2.0, 6.0));
-    let mut x = rect.left() + space::S4;
-    if dot > 0.0 {
-        let light = Rect::from_center_size(pos2(x + 3.0, rect.center().y), Vec2::splat(6.0));
-        let shade = tone.color(&p);
-        ui.painter()
-            .add(blurred(light, 3.0, 0.0, 8.0, 2.0, shade.gamma_multiply(0.5)));
-        ui.painter().circle_filled(light.center(), 3.0, shade);
-        x += dot;
+    let r = size.y / 2.0;
+    if let Some(accent) = accent {
+        ui.painter().add(lit_with(ui, rect, r, false, accent));
+    } else {
+        ui.painter().add(inset(ui, rect, r, 6.0));
     }
     ui.painter()
-        .galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, color);
+        .galley(rect.center() - galley.size() / 2.0, galley, color);
     response
 }
 
-/// Inline banner for persistent, in-context status.
+/// Inline banner for persistent, in-context status, with a glowing icon tile.
 pub fn banner(ui: &mut Ui, tone: Tone, glyph: char, message: &str) {
     let p = palette(ui);
+    let accent = tone.accent().unwrap_or(Accent::Blue);
     well(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::S4;
-            ui.label(icon(glyph).color(tone.color(&p)));
+            let (tile, _) = ui.allocate_exact_size(Vec2::splat(size::CONTROL_SM), Sense::hover());
+            ui.painter()
+                .add(lit_with(ui, tile, radius::KEY, false, accent));
+            ui.painter().text(
+                tile.center(),
+                Align2::CENTER_CENTER,
+                glyph,
+                icon_font(size::ICON),
+                accent.on_fill(),
+            );
             // `horizontal` doesn't wrap by default, and a long message would
             // stretch the whole page past the window edge.
             ui.add(egui::Label::new(text(message, Type::Body).color(p.text)).wrap());
@@ -1666,9 +1779,11 @@ pub struct Gauge<'a> {
     pub unit: &'a str,
     /// A tick on the arc, 0 to 1, for a threshold.
     pub marker: Option<f32>,
+    /// Accent gradient for the arc and its glow.
+    pub accent: Accent,
 }
 
-/// Ring gauge: a 270° accent arc around a raised dial with a big number.
+/// Ring gauge: a 270° glowing accent arc around a raised dial with a big number.
 pub fn gauge(ui: &mut Ui, side: f32, g: &Gauge<'_>) -> Response {
     let p = palette(ui);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
@@ -1694,10 +1809,9 @@ pub fn gauge(ui: &mut Ui, side: f32, g: &Gauge<'_>) -> Response {
             })
             .collect()
     };
-    // Blue at the lower left, pink at the upper right.
     let shade = |q: Pos2| {
         let t = ((q.x - rect.left()) + (rect.bottom() - q.y)) / (2.0 * side);
-        accent_at(1.0 - (t - 0.15) / 0.7)
+        g.accent.at(1.0 - (t - 0.15) / 0.7)
     };
     let painter = ui.painter();
 
@@ -1709,11 +1823,12 @@ pub fn gauge(ui: &mut Ui, side: f32, g: &Gauge<'_>) -> Response {
     let value = g.value.clamp(0.0, 1.0);
     if value > 0.0 {
         let edge = arc(value);
+        let glow_alpha = if ui.visuals().dark_mode { 0.34 } else { 0.24 };
         painter.add(bands(
             &edge,
             false,
             &[(-width, 0.0), (-width * 0.4, 1.0), (width * 0.4, 1.0), (width, 0.0)],
-            |_, _, s| VIOLET.gamma_multiply(0.28 * s),
+            |_, _, s| g.accent.glow().gamma_multiply(glow_alpha * s),
         ));
         painter.add(line(&edge, false, 0.0, width, soft, shade));
         for (q, _) in [edge[0], edge[edge.len() - 1]] {
@@ -1759,6 +1874,18 @@ pub fn confirm_dialog(
     confirm: &str,
     body: impl FnOnce(&mut Ui),
 ) -> (bool, bool) {
+    confirm_dialog_accent(ui, id, title, confirm, Accent::Coral, body)
+}
+
+/// Confirmation dialog with a chosen accent colour for the confirm button.
+pub fn confirm_dialog_accent(
+    ui: &Ui,
+    id: egui::Id,
+    title: &str,
+    confirm: &str,
+    accent: Accent,
+    body: impl FnOnce(&mut Ui),
+) -> (bool, bool) {
     let mut yes = false;
     let mut no = false;
     let v = ui.visuals();
@@ -1775,7 +1902,7 @@ pub fn confirm_dialog(
         body(ui);
         ui.add_space(space::S6);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            yes = primary_button(ui, confirm).clicked();
+            yes = primary_button_accent(ui, confirm, accent).clicked();
             ui.add_space(space::S2);
             no = ghost_button(ui, "Cancel").clicked();
         });

@@ -7,7 +7,7 @@ use lucide_icons::Icon;
 use fizz::device::{Dir, Ident, PRODUCT_IDS};
 use fizz::protocol::{self as p, Layer, LightConfig};
 
-use crate::neu::{self, Gauge, Lift, Side, Tone, Type, radius, size, space};
+use crate::neu::{self, Accent, Gauge, Lift, Side, Tone, Type, radius, size, space};
 use crate::actuation_page::ActuationPage;
 use crate::backup::BackupSection;
 use crate::advanced_page::AdvancedPage;
@@ -88,6 +88,22 @@ impl Page {
             Page::Settings => Icon::Settings,
         }
         .unicode()
+    }
+
+    fn accent(self) -> Accent {
+        match self {
+            Page::Overview => Accent::Coral,
+            Page::Keymap => Accent::Blue,
+            Page::Actuation => Accent::Amber,
+            Page::Calibration => Accent::Lime,
+            Page::KeyTest => Accent::Cyan,
+            Page::Socd => Accent::Magenta,
+            Page::Advanced => Accent::Violet,
+            Page::Macros => Accent::Coral,
+            Page::Lighting => Accent::Magenta,
+            Page::Packets => Accent::Blue,
+            Page::Settings => Accent::Violet,
+        }
     }
 }
 
@@ -414,7 +430,9 @@ impl FizzApp {
     }
 
     fn nav(&mut self, ui: &mut Ui, page: Page) {
-        if neu::nav_row(ui, page.icon(), page.title(), self.page == page).clicked() {
+        if neu::nav_row_accent(ui, page.icon(), page.title(), self.page == page, page.accent())
+            .clicked()
+        {
             self.page = page;
         }
     }
@@ -571,6 +589,7 @@ impl FizzApp {
                     big: &big,
                     unit: "kHz",
                     marker: None,
+                    accent: Accent::Cyan,
                 },
             );
             ui.add_space(space::S3);
@@ -688,7 +707,15 @@ impl FizzApp {
                     }
                     neu::divider(ui);
                     neu::setting_row(ui, "Brightness", None, |ui| {
-                        neu::slider(ui, &mut edit.brightness, 0..=max_brightness, 1.0, 0, "");
+                        neu::slider_accent(
+                            ui,
+                            &mut edit.brightness,
+                            0..=max_brightness,
+                            1.0,
+                            0,
+                            "",
+                            Accent::Amber,
+                        );
                     });
                     if !custom {
                         effect_settings(ui, &mut edit, max_speed);
@@ -945,7 +972,7 @@ fn section_heading(ui: &mut Ui, title: &str) {
 fn effect_settings(ui: &mut Ui, edit: &mut LightConfig, max_speed: u8) {
     neu::divider(ui);
     neu::setting_row(ui, "Speed", Some("For animated effects."), |ui| {
-        neu::slider(ui, &mut edit.speed, 0..=max_speed, 1.0, 0, "");
+        neu::slider_accent(ui, &mut edit.speed, 0..=max_speed, 1.0, 0, "", Accent::Coral);
     });
     neu::divider(ui);
     neu::setting_row(
@@ -953,7 +980,7 @@ fn effect_settings(ui: &mut Ui, edit: &mut LightConfig, max_speed: u8) {
         "Rainbow colours",
         Some("Cycle through all colours instead of using the colour below."),
         |ui| {
-            neu::toggle(ui, &mut edit.full_color, "Rainbow colours");
+            neu::toggle_accent(ui, &mut edit.full_color, "Rainbow colours", Accent::Magenta);
         },
     );
     neu::divider(ui);

@@ -14,7 +14,7 @@ use egui::{Align, Layout, Ui};
 use fizz::keymap::LAYOUT;
 use fizz::protocol::CalibrationEvent;
 
-use crate::neu::{self, Gauge, Side, Tone, Type, size, space};
+use crate::neu::{self, Accent, Gauge, Side, Tone, Type, size, space};
 use crate::keyboard_view::{KeyFace, KeyState, capture_keys, keyboard_view};
 use crate::worker::Request;
 
@@ -150,6 +150,7 @@ impl CalibrationPage {
                             big: &n.to_string(),
                             unit: &format!("of {total} keys"),
                             marker: None,
+                            accent: Accent::Lime,
                         },
                     );
                 }
@@ -205,12 +206,12 @@ impl CalibrationPage {
                     neu::spinner(ui);
                     return;
                 }
-                let label = match state {
-                    State::Running => "Stop calibration",
-                    State::Finished => "Finish calibration",
-                    State::Idle | State::Failed(_) => "Start calibration",
+                let (label, accent) = match state {
+                    State::Running => ("Stop calibration", Accent::Coral),
+                    State::Finished => ("Finish calibration", Accent::Lime),
+                    State::Idle | State::Failed(_) => ("Start calibration", Accent::Amber),
                 };
-                if neu::primary_button(ui, label).clicked() {
+                if neu::primary_button_accent(ui, label, accent).clicked() {
                     match state {
                         State::Running | State::Finished => {
                             self.pending = true;
@@ -276,8 +277,13 @@ impl CalibrationPage {
         }
         let p = neu::palette(ui);
         let id = ui.make_persistent_id("start-calibration-dialog");
-        let (start, cancel) =
-            neu::confirm_dialog(ui, id, "Start calibration?", "Start calibration", |ui| {
+        let (start, cancel) = neu::confirm_dialog_accent(
+            ui,
+            id,
+            "Start calibration?",
+            "Start calibration",
+            Accent::Amber,
+            |ui| {
                 for line in [
                     "The keyboard will learn each switch's travel from what you do next, so you'll need to press every key all the way down.",
                     "The current calibration can't be backed up. Stopping part way keeps whatever the keyboard has already learned.",

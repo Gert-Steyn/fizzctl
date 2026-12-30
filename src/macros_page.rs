@@ -15,7 +15,7 @@ use fizz::protocol::{KeyAction, MACRO_MAX_STEPS, MACRO_SLOTS, Macro, MacroStep, 
 use fizz::recorder::{DEFAULT_DELAY_MS, MAX_DELAY_MS, Recorder, Timing, is_balanced};
 
 use crate::capture;
-use crate::neu::{self, Side, Tone, Type, size, space};
+use crate::neu::{self, Accent, Side, Tone, Type, size, space};
 use crate::keyboard_view::capture_keys;
 use crate::worker::{Request, Snapshot};
 
@@ -266,7 +266,14 @@ impl MacrosPage {
                             None => format!("Macro {}  ·  empty", slot + 1),
                         };
                         let glyph = if m.is_some() { Icon::ListVideo } else { Icon::Plus };
-                        if neu::nav_row(ui, glyph.unicode(), &label, self.selected == slot).clicked()
+                        if neu::nav_row_accent(
+                            ui,
+                            glyph.unicode(),
+                            &label,
+                            self.selected == slot,
+                            Accent::Coral,
+                        )
+                        .clicked()
                         {
                             picked = Some(slot);
                         }

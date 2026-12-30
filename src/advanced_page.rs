@@ -12,7 +12,7 @@ use lucide_icons::Icon;
 use fizz::keymap::{self, CATALOGUE, LAYOUT};
 use fizz::protocol::{self, ADVANCED_SLOTS, AdvancedKey, KeyAction};
 
-use crate::neu::{self, Tone, Type, space};
+use crate::neu::{self, Accent, Tone, Type, space};
 use crate::worker::{Request, Snapshot};
 
 /// Hold time range of the vendor app's slider (raw byte, steps of 10).
@@ -203,7 +203,17 @@ impl AdvancedPage {
                                 Some("How long to hold the key before the second one is sent."),
                                 |ui| {
                                     let mut ms = (*duration).clamp(HOLD_MIN, HOLD_MAX);
-                                    if neu::slider(ui, &mut ms, HOLD_MIN..=HOLD_MAX, 10.0, 0, " ms").changed() {
+                                    if neu::slider_accent(
+                                        ui,
+                                        &mut ms,
+                                        HOLD_MIN..=HOLD_MAX,
+                                        10.0,
+                                        0,
+                                        " ms",
+                                        Accent::Violet,
+                                    )
+                                    .changed()
+                                    {
                                         *duration = ms;
                                     }
                                 },
